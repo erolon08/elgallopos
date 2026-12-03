@@ -1221,19 +1221,26 @@
     <div id="masPrecCamposCosto">
       <div class="toolbar" style="margin-top:10px">
         <div class="field"><label>% de aumento del costo</label><input id="masPrecAumentoCosto" type="number" step="any" placeholder="Ej: 5 (lo que subió el proveedor)"></div>
-        <div class="field"><label>Margen sobre el costo nuevo</label><input id="masPrecMargen" type="number" step="any" placeholder="Ej: 115"></div>
+        <div class="field"><label>Forma de calcular el precio</label>
+          <select id="masPrecFormaCosto" onchange="aplicarFormaCalculo('masPrecFormaCosto', 'masPrecMargen')"><option value="115">Con el 115% (costo × 2,15)</option><option value="90.5">Con el 90,5% (costo × 1,905)</option><option value="otro">Otro margen…</option></select>
+          <input id="masPrecMargen" type="number" step="any" placeholder="Margen sobre el costo, ej: 100" style="display:none">
+        </div>
       </div>
       <div class="notice" style="margin-top:8px">
-        Primero se sube el costo ese %, y sobre el costo nuevo se calcula el precio final con el margen indicado, redondeado hacia arriba a $100 (igual que en todo el sistema). Ej: costo $1.000, aumento 5% → costo $1.050. Margen 115% → precio final $1.050 × 2,15 = $2.257 → redondea a $2.300.
+        Primero se sube el costo ese %, y sobre el costo nuevo se calcula el precio final con la forma elegida, redondeado hacia arriba a $100 (igual que en todo el sistema). Ej: costo $1.000, aumento 5% → costo $1.050. Con el 115% → $1.050 × 2,15 = $2.257 → $2.300. Con el 90,5% → $1.050 × 1,905 = $2.000,25 → $2.100.<br>
+        Para pasar productos de una forma a la otra sin que haya subido el costo, poné <b>0</b> en el % de aumento.
       </div>
     </div>
     <div id="masPrecCamposFinal" style="display:none">
       <div class="toolbar" style="margin-top:10px">
         <div class="field"><label>% de aumento del precio final</label><input id="masPrecAumentoFinal" type="number" step="any" placeholder="Ej: 10"></div>
-        <div class="field"><label>Margen para recalcular el costo (opcional)</label><input id="masPrecMargenFinal" type="number" step="any" placeholder="Ej: 115 (vacío = no tocar el costo)"></div>
+        <div class="field"><label>Recalcular el costo (opcional)</label>
+          <select id="masPrecFormaFinal" onchange="aplicarFormaCalculo('masPrecFormaFinal', 'masPrecMargenFinal')"><option value="">No tocar el costo</option><option value="115">Con el 115% (costo × 2,15)</option><option value="90.5">Con el 90,5% (costo × 1,905)</option><option value="otro">Otro margen…</option></select>
+          <input id="masPrecMargenFinal" type="number" step="any" placeholder="Margen sobre el costo, ej: 100" style="display:none">
+        </div>
       </div>
       <div class="notice" style="margin-top:8px">
-        Se sube el precio final que tiene hoy cada producto ese %, redondeado hacia arriba a $100 — sin mirar el costo. Si ponés un margen, el costo se recalcula a partir del precio nuevo (así se corrigen los costos mal cargados). Ej: precio final $2.000, aumento 10% → $2.200. Margen 115% → costo $2.200 ÷ 2,15 = $1.023.
+        Se sube el precio final que tiene hoy cada producto ese %, redondeado hacia arriba a $100 — sin mirar el costo. Si elegís una forma de calcular, el costo se recalcula a partir del precio nuevo (así se corrigen los costos mal cargados). Ej: precio final $2.000, aumento 10% → $2.200. Con el 115% → costo $2.200 ÷ 2,15 = $1.023. Con el 90,5% → costo $2.200 ÷ 1,905 = $1.155.
       </div>
     </div>
     <div class="toolbar" style="margin-top:12px">
@@ -1378,7 +1385,10 @@
         <select id="prodProveedorSel"><option value="">Sin proveedor</option><option value="__nuevo__">+ Nuevo proveedor...</option></select>
       </div>
       <div class="field" id="prodCostoField"><label>Costo</label><input id="prodCosto" type="number" step="any" oninput="calcularPreciosDesdeCosto()"></div>
-      <div class="field" id="prodMargenField"><label>Margen sobre el costo (%)</label><input id="prodMargen" type="number" step="any" oninput="calcularPreciosDesdeCosto()" title="Viene de la familia. Al escribir el costo, el precio final se calcula con este margen, redondeado hacia arriba a $100"></div>
+      <div class="field" id="prodMargenField"><label>Forma de calcular el precio</label>
+        <select id="prodFormaCalculo" onchange="aplicarFormaCalculo('prodFormaCalculo', 'prodMargen'); calcularPreciosDesdeCosto()" title="Viene de la familia. Al escribir el costo (o cambiar esto), el precio final se calcula con esta forma, redondeado hacia arriba a $100"><option value="115">Con el 115% (costo × 2,15)</option><option value="90.5">Con el 90,5% (costo × 1,905)</option><option value="otro">Otro margen…</option></select>
+        <input id="prodMargen" type="number" step="any" oninput="calcularPreciosDesdeCosto()" placeholder="Margen sobre el costo, ej: 100" style="display:none">
+      </div>
       <div class="field"><label>Stock mínimo</label><input id="prodStockMinimo" type="number" step="any"></div>
       <div class="field"><label>IVA (%)</label><input id="prodIva" type="number" step="any" value="21"></div>
       <div class="field" id="prodRendicionField" style="display:none"><label>Precio de rendición (duplicados)</label><input id="prodPrecioRendicion" type="number" step="any"></div>
@@ -1433,7 +1443,10 @@
       <div class="field"><label>Nombre</label><input id="famNombre"></div>
       <div class="field"><label>Descuento Débito (%)</label><input id="famDebito" type="number" step="any" value="20"></div>
       <div class="field"><label>Descuento Efectivo (%)</label><input id="famEfectivo" type="number" step="any" value="30"></div>
-      <div class="field"><label>Margen sobre el costo (%)</label><input id="famMargen" type="number" step="any" value="115" title="Al cargar el costo de un producto de esta familia, el precio final se calcula con este margen (ej. 115% → costo × 2,15)"></div>
+      <div class="field"><label>Forma de calcular el precio (la que viene elegida en sus productos)</label>
+        <select id="famFormaCalculo" onchange="aplicarFormaCalculo('famFormaCalculo', 'famMargen')"><option value="115">Con el 115% (costo × 2,15)</option><option value="90.5">Con el 90,5% (costo × 1,905)</option><option value="otro">Otro margen…</option></select>
+        <input id="famMargen" type="number" step="any" value="115" placeholder="Margen sobre el costo, ej: 100" style="display:none">
+      </div>
     </div>
     <label style="display:block;margin:12px 0 4px"><input type="checkbox" id="famUsaRendicion"> Usa precio de rendición por producto (ej. duplicados de llaves)</label>
     <label style="display:block;margin:4px 0"><input type="checkbox" id="famUsaManoObra"> Genera mano de obra para rendición de cerrajeros (ej. servicios)</label>

@@ -554,11 +554,34 @@ function recalcularPreview() {
   document.getElementById('prodPrecioEfectivo').value = roundUpTo100(precioFinal * (1 - familia.descuento_efectivo / 100));
 }
 
+// Formas de calcular el precio final desde el costo: el margen va en un input
+// (el que leen los cálculos) y al lado un selector con las dos formas fijas
+// del negocio — 115% (costo × 2,15) y 90,5% (costo × 1,905) — más "Otro
+// margen…", que muestra el input para escribir cualquier otro %. Un
+// selector con opción "" (vacío) deja el input vacío ("no tocar el costo").
+function aplicarFormaCalculo(selectId, inputId) {
+  const valor = document.getElementById(selectId).value;
+  const input = document.getElementById(inputId);
+  input.style.display = valor === 'otro' ? '' : 'none';
+  if (valor === 'otro') input.focus();
+  else input.value = valor;
+}
+// Lo inverso: pone el selector según el margen que ya tiene el input.
+function sincronizarFormaCalculo(selectId, inputId) {
+  const select = document.getElementById(selectId);
+  const input = document.getElementById(inputId);
+  const texto = String(input.value).trim();
+  const fija = [...select.options].find((o) => o.value !== 'otro' && (o.value === '' ? texto === '' : texto !== '' && Number(o.value) === Number(texto)));
+  select.value = fija ? fija.value : 'otro';
+  input.style.display = fija ? 'none' : '';
+}
+
 // El margen sale de la familia; se puede cambiar en la ficha para este cálculo
 // puntual (no se guarda en el producto).
 function cargarMargenDeFamilia() {
   const familia = familiasCache.find((f) => String(f.id) === String(document.getElementById('prodFamiliaSel').value));
   document.getElementById('prodMargen').value = familia && familia.margen != null ? familia.margen : 115;
+  sincronizarFormaCalculo('prodFormaCalculo', 'prodMargen');
 }
 
 // Al escribir el costo (o cambiar el margen): precio final = costo × (1 +
@@ -741,6 +764,9 @@ function abrirActualizarPrecios() {
   ['masPrecAumentoCosto', 'masPrecMargen', 'masPrecAumentoFinal', 'masPrecMargenFinal', 'masPrecFiltro'].forEach((id) => {
     document.getElementById(id).value = '';
   });
+  document.getElementById('masPrecMargen').value = 115;
+  sincronizarFormaCalculo('masPrecFormaCosto', 'masPrecMargen');
+  sincronizarFormaCalculo('masPrecFormaFinal', 'masPrecMargenFinal');
   cambiarModoMasPrec('costo');
   document.getElementById('actualizarPreciosModal').classList.add('open');
 }
@@ -767,7 +793,7 @@ function parametrosMasPrec() {
       return null;
     }
     if (margen !== '' && !esNumero(margen)) {
-      alert('El margen tiene que ser un número (o dejalo vacío para no tocar el costo).');
+      alert('Escribí el margen para recalcular el costo (o elegí "No tocar el costo").');
       return null;
     }
     return { ...p, aumento_final, margen };
@@ -779,7 +805,7 @@ function parametrosMasPrec() {
     return null;
   }
   if (!esNumero(margen)) {
-    alert('Ingresá el margen sobre el costo.');
+    alert('Escribí el margen sobre el costo (o elegí 115% / 90,5%).');
     return null;
   }
   return { ...p, aumento_costo, margen };
@@ -883,6 +909,7 @@ async function openFamilia(id) {
     document.getElementById('famDebito').value = f.descuento_debito;
     document.getElementById('famEfectivo').value = f.descuento_efectivo;
     document.getElementById('famMargen').value = f.margen ?? 115;
+    sincronizarFormaCalculo('famFormaCalculo', 'famMargen');
     document.getElementById('famUsaRendicion').checked = !!f.usa_precio_rendicion;
     document.getElementById('famUsaManoObra').checked = !!f.usa_mano_obra;
     document.getElementById('famPreguntaPila').checked = !!f.pregunta_pila;
@@ -892,6 +919,7 @@ async function openFamilia(id) {
     document.getElementById('famDebito').value = 20;
     document.getElementById('famEfectivo').value = 30;
     document.getElementById('famMargen').value = 115;
+    sincronizarFormaCalculo('famFormaCalculo', 'famMargen');
     document.getElementById('famUsaRendicion').checked = false;
     document.getElementById('famUsaManoObra').checked = false;
     document.getElementById('famPreguntaPila').checked = false;
