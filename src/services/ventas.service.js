@@ -70,17 +70,57 @@ function calcularTotales(items, descuento_general) {
   return { subtotal, total };
 }
 
+// "Pasar a factura con cambios": la venta nueva reemplaza a una Eventual ya
+// cobrada. Se valida al crearla y otra vez antes de cobrarla (antes de
+// pedir el CAE), así nunca se emite una factura que después no pueda
+// reemplazar a la original.
+function validarVentaAReemplazar(id) {
+  const original = db.prepare('SELECT * FROM ventas WHERE id = ?').get(id);
+  if (!original) throw new Error('No se encontró la venta que se quiere pasar a factura');
+  if (original.estado !== 'cobrada') {
+    throw new Error(`La venta N° ${original.numero} ya no está cobrada (¿ya se pasó a factura o se anuló?): no se puede reemplazar`);
+  }
+  if (original.cae) throw new Error(`La venta N° ${original.numero} ya tiene factura electrónica`);
+  return original;
+}
+
+// Al cobrar la venta nueva: anula la original (devuelve stock, saca de la
+// caja lo que se había cobrado, revierte la cuenta corriente — lo mismo que
+// "Anular") y, si algún trabajo de la original ya se le había rendido a un
+// cerrajero, pasa esa rendición a la línea equivalente de la venta nueva
+// (mismo producto y cerrajero), para que no se le vuelva a rendir.
+function reemplazarVentaOriginal(nueva, { usuario_id, terminal } = {}) {
+  validarVentaAReemplazar(nueva.reemplaza_venta_id);
+  anular(nueva.reemplaza_venta_id, {
+    motivo: `Pasada a ${nueva.tipo_comprobante === 'Eventual' ? 'otra venta' : nueva.tipo_comprobante} en la venta N° ${nueva.numero}`,
+    usuario_id,
+    terminal,
+  });
+  const viejos = db.prepare('SELECT id, producto_id, cerrajero_id FROM venta_items WHERE venta_id = ? ORDER BY id').all(nueva.reemplaza_venta_id);
+  const nuevos = db.prepare('SELECT id, producto_id, cerrajero_id FROM venta_items WHERE venta_id = ? ORDER BY id').all(nueva.id);
+  const usados = new Set();
+  viejos.forEach((v) => {
+    if (!db.prepare('SELECT 1 FROM rendicion_detalle WHERE venta_item_id = ?').get(v.id)) return;
+    const n = nuevos.find((x) => !usados.has(x.id) && x.producto_id === v.producto_id && (x.cerrajero_id || null) === (v.cerrajero_id || null));
+    if (!n) return;
+    usados.add(n.id);
+    db.prepare('UPDATE rendicion_detalle SET venta_item_id = ? WHERE venta_item_id = ?').run(n.id, v.id);
+  });
+}
+
 const crear = db.transaction((datos) => {
   if (!datos.items || !datos.items.length) throw new Error('La venta no tiene productos');
+  if (datos.reemplaza_venta_id) validarVentaAReemplazar(datos.reemplaza_venta_id);
   const { subtotal, total } = calcularTotales(datos.items, datos.descuento_general);
 
   const info = db
     .prepare(
       `INSERT INTO ventas
-        (numero, cliente_id, terminal_origen, usuario_id, estado, subtotal, descuento_general, total, tipo_comprobante)
-       VALUES (@numero, @cliente_id, @terminal_origen, @usuario_id, @estado, @subtotal, @descuento_general, @total, @tipo_comprobante)`
+        (numero, cliente_id, terminal_origen, usuario_id, estado, subtotal, descuento_general, total, tipo_comprobante, reemplaza_venta_id)
+       VALUES (@numero, @cliente_id, @terminal_origen, @usuario_id, @estado, @subtotal, @descuento_general, @total, @tipo_comprobante, @reemplaza_venta_id)`
     )
     .run({
+      reemplaza_venta_id: datos.reemplaza_venta_id ? Number(datos.reemplaza_venta_id) : null,
       numero: generarNumero(),
       cliente_id: datos.cliente_id || null,
       terminal_origen: datos.terminal_origen || 'ADMIN',
@@ -142,7 +182,8 @@ function obtener(id) {
     .all(id);
   const pagos = db.prepare('SELECT * FROM venta_pagos WHERE venta_id = ? ORDER BY id').all(id);
   const cliente = venta.cliente_id ? db.prepare('SELECT * FROM clientes WHERE id = ?').get(venta.cliente_id) : null;
-  return { ...venta, items, pagos, cliente };
+  const reemplaza = venta.reemplaza_venta_id ? db.prepare('SELECT numero FROM ventas WHERE id = ?').get(venta.reemplaza_venta_id) : null;
+  return { ...venta, items, pagos, cliente, reemplaza_venta_numero: reemplaza ? reemplaza.numero : null };
 }
 
 // Arma el WHERE de la búsqueda de ventas (usado tanto para listar() como
@@ -425,6 +466,11 @@ const cobrarTx = db.transaction((id, datos) => {
     db.prepare("UPDATE ventas SET factura_emitida_en = datetime('now','localtime') WHERE id = ?").run(id);
   }
 
+  if (venta.reemplaza_venta_id) {
+    const cobrada = db.prepare('SELECT * FROM ventas WHERE id = ?').get(id);
+    reemplazarVentaOriginal(cobrada, { usuario_id: datos.usuario_id, terminal: datos.terminal });
+  }
+
   return obtener(id);
 });
 
@@ -437,6 +483,8 @@ async function cobrar(id, datos) {
   if (!venta) throw new Error('Venta no encontrada');
   if (venta.estado === 'cobrada') throw new Error('La venta ya fue cobrada');
   if (venta.estado === 'anulada') throw new Error('La venta está anulada');
+
+  if (venta.reemplaza_venta_id) validarVentaAReemplazar(venta.reemplaza_venta_id);
 
   const tipoComprobantePedido = datos.tipo_comprobante || venta.tipo_comprobante;
   let facturaInfo = { tipo_comprobante: tipoComprobantePedido };
@@ -707,6 +755,10 @@ const desanular = db.transaction((id, { usuario_id, terminal } = {}) => {
   if (venta.nc_cae) {
     throw new Error(`Esta venta tiene la Nota de Crédito ${venta.nc_numero_comprobante} emitida en ARCA: la factura ya quedó sin efecto y no se puede volver atrás. Si hay que cobrarla de nuevo, cargala como una venta nueva.`);
   }
+  const reemplazo = db.prepare("SELECT numero FROM ventas WHERE reemplaza_venta_id = ? AND estado = 'cobrada'").get(id);
+  if (reemplazo) {
+    throw new Error(`Esta venta se pasó a factura en la venta N° ${reemplazo.numero}: no se puede volver atrás (quedaría cobrada dos veces).`);
+  }
 
   if (!venta.cobrado_en) {
     db.prepare("UPDATE ventas SET estado = 'pendiente', motivo_anulacion = NULL WHERE id = ?").run(id);
@@ -802,6 +854,7 @@ const borrarDefinitivo = db.transaction((id) => {
 
   db.prepare('UPDATE direcciones SET venta_id = NULL WHERE venta_id = ?').run(id);
   db.prepare('UPDATE presupuestos SET venta_id = NULL WHERE venta_id = ?').run(id);
+  db.prepare('UPDATE ventas SET reemplaza_venta_id = NULL WHERE reemplaza_venta_id = ?').run(id);
   db.prepare(
     `UPDATE rendicion_detalle SET venta_item_id = NULL
      WHERE venta_item_id IN (SELECT id FROM venta_items WHERE venta_id = ?)`

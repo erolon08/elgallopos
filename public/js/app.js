@@ -3699,6 +3699,7 @@ async function enviarACajaDesdeVenta() {
     items: itemsParaApi(),
     presupuesto_id: presupuestoOrigenId,
     direccion_id: direccionOrigenId,
+    reemplaza_venta_id: ventaReemplazoOrigen ? ventaReemplazoOrigen.id : null,
   };
   const res = await fetch('/api/ventas', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
   const data = await res.json();
@@ -5293,6 +5294,10 @@ let carritoVenta = [];
 let tipoPrecioGlobal = 'final';
 let clienteVentaActual = null; // null = Consumidor Final
 let ventaPendienteIdEnCurso = null;
+// Venta Eventual ya cobrada que se está pasando a factura con cambios: la
+// venta nueva se crea con reemplaza_venta_id y, al cobrarla, el server
+// anula esta sola. { id, numero } o null.
+let ventaReemplazoOrigen = null;
 
 async function buscarProductoVenta() {
   const q = document.getElementById('ventaBuscar').value.trim();
@@ -5971,6 +5976,7 @@ function limpiarCarrito() {
   carritoVenta = [];
   clienteVentaActual = null;
   ventaPendienteIdEnCurso = null;
+  ventaReemplazoOrigen = null;
   presupuestoOrigenId = null;
   direccionOrigenId = null;
   document.getElementById('ventaClienteNombre').textContent = 'Consumidor Final';
@@ -6034,6 +6040,7 @@ async function guardarPendiente() {
     payload.estado = 'pendiente';
     payload.presupuesto_id = presupuestoOrigenId;
     payload.direccion_id = direccionOrigenId;
+    payload.reemplaza_venta_id = ventaReemplazoOrigen ? ventaReemplazoOrigen.id : null;
     res = await fetch('/api/ventas', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
   }
   const data = await res.json();
@@ -6078,6 +6085,7 @@ async function cobrarOEnviar() {
     items: itemsParaApi(),
     presupuesto_id: presupuestoOrigenId,
     direccion_id: direccionOrigenId,
+    reemplaza_venta_id: ventaReemplazoOrigen ? ventaReemplazoOrigen.id : null,
   };
   const res = await fetch('/api/ventas', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
   const data = await res.json();
@@ -7284,6 +7292,16 @@ async function abrirPendienteParaEditar(id) {
     actualizarComprobanteYCondicionSegunCliente();
   }
   actualizarDatosClienteVenta();
+  await cargarLineasVentaEnCarrito(venta);
+  renderVenta();
+  document.getElementById('presupuestoOrigenAviso').textContent =
+    `Editando la venta N° ${venta.numero}${venta.estado === 'enviada_caja' ? ' (enviada por LAN)' : ''}. Los cambios se guardan sobre la misma venta.`;
+  showScreen('venta');
+}
+
+// Pone en el carrito las líneas de una venta guardada (y su descuento
+// general) tal como quedaron, para poder modificarlas.
+async function cargarLineasVentaEnCarrito(venta) {
   for (const it of venta.items) {
     if (it.producto_id) {
       const producto = await (await fetch(`/api/productos/${it.producto_id}`)).json();
@@ -7338,10 +7356,6 @@ async function abrirPendienteParaEditar(id) {
   }
   const pctGeneral = venta.subtotal > 0 ? (Number(venta.descuento_general) / venta.subtotal) * 100 : 0;
   document.getElementById('ventaDescuentoGeneral').value = Math.round(pctGeneral * 100) / 100;
-  renderVenta();
-  document.getElementById('presupuestoOrigenAviso').textContent =
-    `Editando la venta N° ${venta.numero}${venta.estado === 'enviada_caja' ? ' (enviada por LAN)' : ''}. Los cambios se guardan sobre la misma venta.`;
-  showScreen('venta');
 }
 
 // ============================================================
@@ -7476,6 +7490,35 @@ function elegirClienteFacturar(id, nombre) {
   document.getElementById('facturarClienteBuscar').value = '';
 }
 
+// Abre la venta Eventual en la pantalla de Venta para cambiarle precios o
+// productos antes de facturarla. Se cobra como una venta nueva (con el
+// comprobante y el cliente elegidos acá); al cobrarla, el server anula la
+// original sola (devuelve el stock, saca de la caja lo cobrado y revierte
+// la cuenta corriente), así la caja queda con la diferencia nomás.
+async function pasarAFacturaConCambios() {
+  const id = Number(document.getElementById('facturarVentaId').value);
+  const tipo = document.getElementById('facturarTipoComprobante').value;
+  const venta = await (await fetch(`/api/ventas/${id}`)).json();
+  const clienteId = facturarClienteElegidoId || venta.cliente_id;
+  const cliente = clienteId ? await (await fetch(`/api/clientes/${clienteId}`)).json() : null;
+  closeFacturarVenta();
+  limpiarCarrito();
+  ventaReemplazoOrigen = { id: venta.id, numero: venta.numero };
+  if (cliente && cliente.id) {
+    clienteVentaActual = cliente;
+    document.getElementById('ventaClienteNombre').textContent = cliente.nombre;
+    actualizarComprobanteYCondicionSegunCliente();
+  }
+  actualizarDatosClienteVenta();
+  await cargarLineasVentaEnCarrito(venta);
+  document.getElementById('ventaTipoComprobante').value = tipo;
+  renderVenta();
+  document.getElementById('presupuestoOrigenAviso').textContent =
+    `Pasando a ${tipo} la venta N° ${venta.numero}: cambiá lo que necesites y cobrala por el total nuevo, como si fuera una venta normal. ` +
+    `Al cobrarla, la venta N° ${venta.numero} se anula sola (vuelve el stock y se saca de la caja lo que se había cobrado), así en la caja queda solo la diferencia.`;
+  showScreen('venta');
+}
+
 async function confirmarFacturarVenta() {
   const id = document.getElementById('facturarVentaId').value;
   const tipo_comprobante = document.getElementById('facturarTipoComprobante').value;
@@ -7537,9 +7580,9 @@ async function verDetalleVenta(id) {
     venta.estado === 'anulada'
       ? `<p class="text-red"><b>Motivo de anulación:</b> ${venta.motivo_anulacion || '(sin motivo cargado)'}</p>`
       : '';
-  const facturaHtml = venta.cae
-    ? `<p><b>Factura:</b> ${venta.numero_comprobante} &nbsp; <b>CAE:</b> ${venta.cae}</p>`
-    : '';
+  const facturaHtml =
+    (venta.cae ? `<p><b>Factura:</b> ${venta.numero_comprobante} &nbsp; <b>CAE:</b> ${venta.cae}</p>` : '') +
+    (venta.reemplaza_venta_numero ? `<p><b>Reemplaza a la venta N° ${venta.reemplaza_venta_numero}</b> (se pasó a factura con cambios; esa quedó anulada).</p>` : '');
   const notaCreditoHtml = venta.nc_cae
     ? `<p class="text-red"><b>Nota de crédito emitida:</b> ${venta.nc_numero_comprobante} &nbsp; <b>CAE:</b> ${venta.nc_cae} &nbsp; (${new Date(venta.nc_emitida_en).toLocaleDateString('es-AR')}) — esta factura quedó compensada ante ARCA.</p>`
     : '';

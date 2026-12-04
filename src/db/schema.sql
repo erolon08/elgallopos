@@ -407,6 +407,9 @@ CREATE TABLE IF NOT EXISTS ventas (
   -- Motivo que se cargó al anular esta venta (queda guardado para poder
   -- verlo después desde "Ver detalle", no solo en el momento de anularla).
   motivo_anulacion TEXT,
+  -- Venta "Eventual" ya cobrada que esta reemplaza al pasarla a factura con
+  -- cambios (precio/productos): al cobrar esta, aquella se anula sola.
+  reemplaza_venta_id INTEGER,
   creado_en TEXT NOT NULL DEFAULT (datetime('now','localtime')),
   cobrado_en TEXT
 );
