@@ -7415,11 +7415,6 @@ function filaVentaHistorial(v) {
     const saldada = Number(v.cta_cte_saldo_pendiente) <= 0;
     formaPagoCelda = `<span class="status ${saldada ? 's-ok' : 's-bad'}" title="${saldada ? 'Cta. Cte. saldada' : 'Cta. Cte. pendiente de cobro'}">Cta. Cte. ${saldada ? '✓' : `($ ${money.format(v.cta_cte_saldo_pendiente)})`}</span>`;
   }
-  // Corregir una venta ya cobrada (códigos, precios, productos): se abre en
-  // la pantalla de Venta y, al cobrarla, reemplaza a esta.
-  const botonModificar = v.estado === 'cobrada' && !esSoloConsulta
-    ? `<button class="btn light" onclick="modificarVentaCobrada(${v.id})" title="Corregir esta venta: cambiar códigos, precios o productos">✏️ Modificar</button>`
-    : '';
   const botonBorrar = v.estado === 'anulada' && !esSoloConsulta
     ? `<button class="btn light" onclick="borrarVentaDefinitivo(${v.id})">🗑️ Borrar</button>`
     : '';
@@ -7441,7 +7436,7 @@ function filaVentaHistorial(v) {
     <td>${descripcionCelda}</td>
     <td>${v.tipo_comprobante}</td><td>${formaPagoCelda}</td><td>$ ${money.format(v.total)}</td>
     <td><span class="status ${estadoCls}">${v.estado}</span></td>
-    <td><button class="btn light" onclick="verDetalleVenta(${v.id})">Ver detalle</button> ${botonModificar} ${botonFacturar} ${botonNotaCredito} ${botonDeshacerAnulacion} ${botonBorrar}</td>
+    <td><button class="btn light" onclick="verDetalleVenta(${v.id})">Ver detalle</button> ${botonFacturar} ${botonNotaCredito} ${botonDeshacerAnulacion} ${botonBorrar}</td>
   `;
   return tr;
 }
@@ -7530,11 +7525,12 @@ async function pasarAFacturaConCambios() {
 // original sola y la venta corregida queda con la fecha de la original. Si
 // era una factura, se queda con la misma factura: por eso el total, el tipo
 // y el cliente no pueden cambiar (ARCA solo conoce eso, no los productos).
+// Devuelve true si se abrió la venta para corregir (false si se canceló).
 async function modificarVentaCobrada(id) {
   const venta = await (await fetch(`/api/ventas/${id}`)).json();
   if (venta.estado !== 'cobrada') {
     alert('Solo se puede modificar una venta cobrada.');
-    return;
+    return false;
   }
   const esFactura = !!venta.cae;
   const aviso = esFactura
@@ -7543,8 +7539,8 @@ async function modificarVentaCobrada(id) {
       'ARCA ya tiene esa factura con ese total. Para cambiar el total hay que hacerle una Nota de Crédito.\n\n¿Abrirla para corregir?'
     : `Se abre la venta N° ${venta.numero} en la pantalla de Venta para que la corrijas.\n\n` +
       'Cuando la cobres de nuevo (por el total nuevo, como una venta normal), la original se anula sola: vuelve el stock y se saca de la caja lo que se había cobrado.\n\n¿Seguir?';
-  if (!confirm(aviso)) return;
-  if (carritoVenta.length && !confirm('Hay una venta cargada en la pantalla de Venta. Si seguís, se pierde. ¿Seguir?')) return;
+  if (!confirm(aviso)) return false;
+  if (carritoVenta.length && !confirm('Hay una venta cargada en la pantalla de Venta. Si seguís, se pierde. ¿Seguir?')) return false;
   limpiarCarrito();
   ventaReemplazoOrigen = { id: venta.id, numero: venta.numero };
   if (venta.cliente) {
@@ -7562,6 +7558,16 @@ async function modificarVentaCobrada(id) {
     : `Corrigiendo la venta N° ${venta.numero}: cambiá lo que necesites y cobrala de nuevo por el total nuevo, como una venta normal. ` +
       `Al cobrarla, la venta N° ${venta.numero} se anula sola (vuelve el stock y se saca de la caja lo que se había cobrado), así en la caja queda solo la diferencia.`;
   showScreen('venta');
+  return true;
+}
+
+// Botón "Modificar" dentro de "Ver detalle": cierra el detalle solo si se
+// abrió la venta para corregir.
+async function modificarVentaDesdeDetalle() {
+  if (!ventaDetalleActual) return;
+  if (await modificarVentaCobrada(ventaDetalleActual.id)) {
+    document.getElementById('detalleVentaModal').classList.remove('open');
+  }
 }
 
 async function confirmarFacturarVenta() {
@@ -7649,6 +7655,7 @@ async function verDetalleVenta(id) {
     detPagoFilas = venta.pagos.map((p) => ({ forma_pago: p.forma_pago, marca: p.marca || '', monto: p.monto }));
     renderDetPagoEditor();
   }
+  document.getElementById('btnModificarVenta').style.display = venta.estado === 'cobrada' && !esSoloConsulta ? 'inline-block' : 'none';
   document.getElementById('btnAnularVenta').style.display = venta.estado === 'anulada' || esSoloConsulta ? 'none' : 'inline-block';
   document.getElementById('btnDesanularVenta').style.display = venta.estado === 'anulada' && !venta.nc_cae && !esSoloConsulta ? 'inline-block' : 'none';
   document.getElementById('btnNotaCreditoVenta').style.display = venta.cae && !venta.nc_cae && !esSoloConsulta ? 'inline-block' : 'none';
