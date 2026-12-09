@@ -7415,6 +7415,11 @@ function filaVentaHistorial(v) {
     const saldada = Number(v.cta_cte_saldo_pendiente) <= 0;
     formaPagoCelda = `<span class="status ${saldada ? 's-ok' : 's-bad'}" title="${saldada ? 'Cta. Cte. saldada' : 'Cta. Cte. pendiente de cobro'}">Cta. Cte. ${saldada ? '✓' : `($ ${money.format(v.cta_cte_saldo_pendiente)})`}</span>`;
   }
+  // Corregir una venta ya cobrada (códigos, precios, productos): se abre en
+  // la pantalla de Venta y, al cobrarla, reemplaza a esta.
+  const botonModificar = v.estado === 'cobrada' && !esSoloConsulta
+    ? `<button class="btn light" onclick="modificarVentaCobrada(${v.id})" title="Corregir esta venta: cambiar códigos, precios o productos">✏️ Modificar</button>`
+    : '';
   const botonBorrar = v.estado === 'anulada' && !esSoloConsulta
     ? `<button class="btn light" onclick="borrarVentaDefinitivo(${v.id})">🗑️ Borrar</button>`
     : '';
@@ -7436,7 +7441,7 @@ function filaVentaHistorial(v) {
     <td>${descripcionCelda}</td>
     <td>${v.tipo_comprobante}</td><td>${formaPagoCelda}</td><td>$ ${money.format(v.total)}</td>
     <td><span class="status ${estadoCls}">${v.estado}</span></td>
-    <td><button class="btn light" onclick="verDetalleVenta(${v.id})">Ver detalle</button> ${botonFacturar} ${botonNotaCredito} ${botonDeshacerAnulacion} ${botonBorrar}</td>
+    <td><button class="btn light" onclick="verDetalleVenta(${v.id})">Ver detalle</button> ${botonModificar} ${botonFacturar} ${botonNotaCredito} ${botonDeshacerAnulacion} ${botonBorrar}</td>
   `;
   return tr;
 }
@@ -7519,6 +7524,46 @@ async function pasarAFacturaConCambios() {
   showScreen('venta');
 }
 
+// Corregir una venta ya cobrada: se abre en la pantalla de Venta con todo lo
+// que tenía (cliente, comprobante, líneas) para cambiar lo que haga falta, y
+// se cobra de nuevo por el total nuevo. Al cobrarla, el server anula la
+// original sola y la venta corregida queda con la fecha de la original. Si
+// era una factura, se queda con la misma factura: por eso el total, el tipo
+// y el cliente no pueden cambiar (ARCA solo conoce eso, no los productos).
+async function modificarVentaCobrada(id) {
+  const venta = await (await fetch(`/api/ventas/${id}`)).json();
+  if (venta.estado !== 'cobrada') {
+    alert('Solo se puede modificar una venta cobrada.');
+    return;
+  }
+  const esFactura = !!venta.cae;
+  const aviso = esFactura
+    ? `La venta N° ${venta.numero} es la ${venta.tipo_comprobante} ${venta.numero_comprobante}.\n\n` +
+      `Se pueden corregir códigos, descripciones o cerrajeros, pero el TOTAL ($ ${money.format(venta.total)}) y el cliente tienen que quedar iguales: ` +
+      'ARCA ya tiene esa factura con ese total. Para cambiar el total hay que hacerle una Nota de Crédito.\n\n¿Abrirla para corregir?'
+    : `Se abre la venta N° ${venta.numero} en la pantalla de Venta para que la corrijas.\n\n` +
+      'Cuando la cobres de nuevo (por el total nuevo, como una venta normal), la original se anula sola: vuelve el stock y se saca de la caja lo que se había cobrado.\n\n¿Seguir?';
+  if (!confirm(aviso)) return;
+  if (carritoVenta.length && !confirm('Hay una venta cargada en la pantalla de Venta. Si seguís, se pierde. ¿Seguir?')) return;
+  limpiarCarrito();
+  ventaReemplazoOrigen = { id: venta.id, numero: venta.numero };
+  if (venta.cliente) {
+    clienteVentaActual = venta.cliente;
+    document.getElementById('ventaClienteNombre').textContent = venta.cliente.nombre;
+    actualizarComprobanteYCondicionSegunCliente();
+  }
+  actualizarDatosClienteVenta();
+  await cargarLineasVentaEnCarrito(venta);
+  document.getElementById('ventaTipoComprobante').value = venta.tipo_comprobante;
+  renderVenta();
+  document.getElementById('presupuestoOrigenAviso').textContent = esFactura
+    ? `Corrigiendo la venta N° ${venta.numero} (${venta.tipo_comprobante} ${venta.numero_comprobante}): cambiá códigos, descripciones o cerrajeros y cobrala de nuevo. ` +
+      `El total tiene que seguir siendo $ ${money.format(venta.total)} y la factura queda la misma. La original se anula sola al cobrar.`
+    : `Corrigiendo la venta N° ${venta.numero}: cambiá lo que necesites y cobrala de nuevo por el total nuevo, como una venta normal. ` +
+      `Al cobrarla, la venta N° ${venta.numero} se anula sola (vuelve el stock y se saca de la caja lo que se había cobrado), así en la caja queda solo la diferencia.`;
+  showScreen('venta');
+}
+
 async function confirmarFacturarVenta() {
   const id = document.getElementById('facturarVentaId').value;
   const tipo_comprobante = document.getElementById('facturarTipoComprobante').value;
@@ -7582,7 +7627,7 @@ async function verDetalleVenta(id) {
       : '';
   const facturaHtml =
     (venta.cae ? `<p><b>Factura:</b> ${venta.numero_comprobante} &nbsp; <b>CAE:</b> ${venta.cae}</p>` : '') +
-    (venta.reemplaza_venta_numero ? `<p><b>Reemplaza a la venta N° ${venta.reemplaza_venta_numero}</b> (se pasó a factura con cambios; esa quedó anulada).</p>` : '');
+    (venta.reemplaza_venta_numero ? `<p><b>Reemplaza a la venta N° ${venta.reemplaza_venta_numero}</b> (se corrigió o se pasó a factura; esa quedó anulada).</p>` : '');
   const notaCreditoHtml = venta.nc_cae
     ? `<p class="text-red"><b>Nota de crédito emitida:</b> ${venta.nc_numero_comprobante} &nbsp; <b>CAE:</b> ${venta.nc_cae} &nbsp; (${new Date(venta.nc_emitida_en).toLocaleDateString('es-AR')}) — esta factura quedó compensada ante ARCA.</p>`
     : '';

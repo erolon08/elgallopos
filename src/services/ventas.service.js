@@ -70,18 +70,40 @@ function calcularTotales(items, descuento_general) {
   return { subtotal, total };
 }
 
-// "Pasar a factura con cambios": la venta nueva reemplaza a una Eventual ya
-// cobrada. Se valida al crearla y otra vez antes de cobrarla (antes de
-// pedir el CAE), así nunca se emite una factura que después no pueda
-// reemplazar a la original.
+// Una venta nueva puede reemplazar a una ya cobrada: "Pasar a factura con
+// cambios" (Eventual → Factura A/B) o "Modificar" (corregir una venta ya
+// hecha: códigos, precios, productos). Se valida al crearla y otra vez
+// antes de cobrarla (antes de pedir el CAE), así nunca se emite una
+// factura que después no pueda reemplazar a la original.
 function validarVentaAReemplazar(id) {
   const original = db.prepare('SELECT * FROM ventas WHERE id = ?').get(id);
-  if (!original) throw new Error('No se encontró la venta que se quiere pasar a factura');
+  if (!original) throw new Error('No se encontró la venta que se quiere modificar');
   if (original.estado !== 'cobrada') {
-    throw new Error(`La venta N° ${original.numero} ya no está cobrada (¿ya se pasó a factura o se anuló?): no se puede reemplazar`);
+    throw new Error(`La venta N° ${original.numero} ya no está cobrada (¿ya se modificó, se pasó a factura o se anuló?): no se puede reemplazar`);
   }
-  if (original.cae) throw new Error(`La venta N° ${original.numero} ya tiene factura electrónica`);
   return original;
+}
+
+// Una factura ya emitida (con CAE) se puede corregir solo en lo que ARCA no
+// ve: a ARCA se le informa el total, el tipo y el cliente, no los productos.
+// Así que códigos, descripciones o cerrajeros se pueden cambiar, pero el
+// total, el tipo de factura y el cliente tienen que quedar iguales — la
+// venta corregida se queda con la misma factura (mismo número y CAE).
+function validarCorreccionFactura(original, { total, cliente_id, tipo_comprobante }) {
+  if (!original.cae) return;
+  const factura = `${original.tipo_comprobante} ${original.numero_comprobante}`;
+  if (Math.abs(Number(total) - Number(original.total)) > 0.005) {
+    throw new Error(
+      `La venta N° ${original.numero} es la ${factura}: se pueden corregir códigos, descripciones o cerrajeros, pero el total tiene que quedar igual ($ ${Math.round(original.total).toLocaleString('es-AR')}). ` +
+        'Para cambiar el total de una factura hay que hacerle una Nota de Crédito y cargar la venta de nuevo.'
+    );
+  }
+  if ((Number(cliente_id) || null) !== (Number(original.cliente_id) || null)) {
+    throw new Error(`La venta N° ${original.numero} es la ${factura}: no se le puede cambiar el cliente (para eso hay que hacerle una Nota de Crédito y facturar de nuevo).`);
+  }
+  if (tipo_comprobante !== undefined && tipo_comprobante !== original.tipo_comprobante) {
+    throw new Error(`La venta N° ${original.numero} es la ${factura}: la venta corregida tiene que seguir siendo ${original.tipo_comprobante}.`);
+  }
 }
 
 // Al cobrar la venta nueva: anula la original (devuelve stock, saca de la
@@ -89,13 +111,23 @@ function validarVentaAReemplazar(id) {
 // "Anular") y, si algún trabajo de la original ya se le había rendido a un
 // cerrajero, pasa esa rendición a la línea equivalente de la venta nueva
 // (mismo producto y cerrajero), para que no se le vuelva a rendir.
-function reemplazarVentaOriginal(nueva, { usuario_id, terminal } = {}) {
-  validarVentaAReemplazar(nueva.reemplaza_venta_id);
-  anular(nueva.reemplaza_venta_id, {
-    motivo: `Pasada a ${nueva.tipo_comprobante === 'Eventual' ? 'otra venta' : nueva.tipo_comprobante} en la venta N° ${nueva.numero}`,
-    usuario_id,
-    terminal,
-  });
+// Si era una corrección (no un pase a factura), la venta nueva se queda con
+// la fecha de la original: los reportes de ese día quedan corregidos. Si la
+// original tenía factura, la factura pasa a la venta nueva.
+function reemplazarVentaOriginal(nueva, { usuario_id, terminal, mantenerFecha } = {}) {
+  const original = validarVentaAReemplazar(nueva.reemplaza_venta_id);
+  let motivo = `Corregida en la venta N° ${nueva.numero}`;
+  if (original.cae) motivo += ` (la ${original.tipo_comprobante} ${original.numero_comprobante} pasó a esa venta)`;
+  else if (nueva.cae) motivo = `Pasada a ${nueva.tipo_comprobante} en la venta N° ${nueva.numero}`;
+  anular(original.id, { motivo, usuario_id, terminal });
+  if (original.cae) {
+    db.prepare(
+      `UPDATE ventas SET tipo_comprobante = 'Eventual', numero_comprobante = NULL, cae = NULL, cae_vencimiento = NULL,
+         iva_neto = NULL, iva_monto = NULL, factura_emitida_en = NULL WHERE id = ?`
+    ).run(original.id);
+    db.prepare('UPDATE ventas SET factura_emitida_en = ? WHERE id = ?').run(original.factura_emitida_en || original.cobrado_en, nueva.id);
+  }
+  if (mantenerFecha) db.prepare('UPDATE ventas SET cobrado_en = ? WHERE id = ?').run(original.cobrado_en, nueva.id);
   const viejos = db.prepare('SELECT id, producto_id, cerrajero_id FROM venta_items WHERE venta_id = ? ORDER BY id').all(nueva.reemplaza_venta_id);
   const nuevos = db.prepare('SELECT id, producto_id, cerrajero_id FROM venta_items WHERE venta_id = ? ORDER BY id').all(nueva.id);
   const usados = new Set();
@@ -110,8 +142,11 @@ function reemplazarVentaOriginal(nueva, { usuario_id, terminal } = {}) {
 
 const crear = db.transaction((datos) => {
   if (!datos.items || !datos.items.length) throw new Error('La venta no tiene productos');
-  if (datos.reemplaza_venta_id) validarVentaAReemplazar(datos.reemplaza_venta_id);
   const { subtotal, total } = calcularTotales(datos.items, datos.descuento_general);
+  if (datos.reemplaza_venta_id) {
+    const original = validarVentaAReemplazar(datos.reemplaza_venta_id);
+    validarCorreccionFactura(original, { total, cliente_id: datos.cliente_id });
+  }
 
   const info = db
     .prepare(
@@ -468,7 +503,7 @@ const cobrarTx = db.transaction((id, datos) => {
 
   if (venta.reemplaza_venta_id) {
     const cobrada = db.prepare('SELECT * FROM ventas WHERE id = ?').get(id);
-    reemplazarVentaOriginal(cobrada, { usuario_id: datos.usuario_id, terminal: datos.terminal });
+    reemplazarVentaOriginal(cobrada, { usuario_id: datos.usuario_id, terminal: datos.terminal, mantenerFecha: datos.reemplazo_mantener_fecha });
   }
 
   return obtener(id);
@@ -484,11 +519,24 @@ async function cobrar(id, datos) {
   if (venta.estado === 'cobrada') throw new Error('La venta ya fue cobrada');
   if (venta.estado === 'anulada') throw new Error('La venta está anulada');
 
-  if (venta.reemplaza_venta_id) validarVentaAReemplazar(venta.reemplaza_venta_id);
-
   const tipoComprobantePedido = datos.tipo_comprobante || venta.tipo_comprobante;
+  const pideFactura = tipoComprobantePedido === 'Factura A' || tipoComprobantePedido === 'Factura B';
+  const original = venta.reemplaza_venta_id ? validarVentaAReemplazar(venta.reemplaza_venta_id) : null;
+  if (original) validarCorreccionFactura(original, { total: venta.total, cliente_id: venta.cliente_id, tipo_comprobante: tipoComprobantePedido });
+
   let facturaInfo = { tipo_comprobante: tipoComprobantePedido };
-  if (tipoComprobantePedido === 'Factura A' || tipoComprobantePedido === 'Factura B') {
+  if (original && original.cae) {
+    // Corrección de una factura ya emitida: no se pide otro CAE, la venta
+    // corregida se queda con la misma factura.
+    facturaInfo = {
+      tipo_comprobante: original.tipo_comprobante,
+      numero_comprobante: original.numero_comprobante,
+      cae: original.cae,
+      cae_vencimiento: original.cae_vencimiento,
+      iva_neto: original.iva_neto,
+      iva_monto: original.iva_monto,
+    };
+  } else if (pideFactura) {
     const items = db
       .prepare(
         'SELECT vi.*, f.usa_mano_obra FROM venta_items vi LEFT JOIN productos p ON p.id = vi.producto_id LEFT JOIN familias f ON f.id = p.familia_id WHERE vi.venta_id = ?'
@@ -498,7 +546,10 @@ async function cobrar(id, datos) {
     facturaInfo = await intentarFacturar(tipoComprobantePedido, venta.total, cliente, items);
   }
 
-  const ventaCobrada = cobrarTx(id, { ...datos, ...facturaInfo });
+  // Pase de Eventual a factura: la venta nueva es de hoy (la factura es de
+  // hoy). Cualquier otra corrección conserva la fecha de la original.
+  const reemplazo_mantener_fecha = !!original && !(!original.cae && pideFactura);
+  const ventaCobrada = cobrarTx(id, { ...datos, ...facturaInfo, reemplazo_mantener_fecha });
   // arca_error es informativo para esta respuesta puntual (avisarle al
   // cajero que quedó "Eventual" por una falla de ARCA, no porque él lo haya
   // elegido) — no se guarda en la base, la venta ya quedó bien como Eventual.
@@ -537,9 +588,11 @@ async function emitirNotaCredito(id, { usuario_id, terminal } = {}) {
     )
     .all(id);
   // Fecha de la factura original en AAAAMMDD, para el comprobante asociado
-  // (cobrado_en viene "AAAA-MM-DD HH:MM:SS"; si por algo no está, va sin
-  // fecha y ARCA la valida igual por tipo/punto de venta/número).
-  const fechaOriginal = venta.cobrado_en ? venta.cobrado_en.slice(0, 10).replace(/-/g, '') : null;
+  // (factura_emitida_en/cobrado_en vienen "AAAA-MM-DD HH:MM:SS"; la factura
+  // pudo emitirse después del cobro con el botón "Facturar". Si por algo no
+  // está, va sin fecha y ARCA la valida igual por tipo/punto de venta/número).
+  const fechaFactura = venta.factura_emitida_en || venta.cobrado_en;
+  const fechaOriginal = fechaFactura ? fechaFactura.slice(0, 10).replace(/-/g, '') : null;
 
   const resultado = await arcaFacturacionService.emitirNotaCredito({
     tipoComprobanteOriginal: venta.tipo_comprobante,
@@ -757,7 +810,7 @@ const desanular = db.transaction((id, { usuario_id, terminal } = {}) => {
   }
   const reemplazo = db.prepare("SELECT numero FROM ventas WHERE reemplaza_venta_id = ? AND estado = 'cobrada'").get(id);
   if (reemplazo) {
-    throw new Error(`Esta venta se pasó a factura en la venta N° ${reemplazo.numero}: no se puede volver atrás (quedaría cobrada dos veces).`);
+    throw new Error(`Esta venta se reemplazó por la venta N° ${reemplazo.numero} (se corrigió o se pasó a factura): no se puede volver atrás, quedaría cobrada dos veces.`);
   }
 
   if (!venta.cobrado_en) {
