@@ -16,10 +16,19 @@ router.get('/exportar', (req, res) => {
   const porCerrajero = r.porCerrajero.map((c) => ({
     Cerrajero: c.cerrajero_nombre,
     Rendiciones: c.cantidad,
+    'Servicios (1001)': c.servicios,
+    'Urgencias (1009)': c.urgencias,
     'Total pagado': c.total_pagar,
     'Mano de obra facturada': c.mano_obra,
   }));
-  porCerrajero.push({ Cerrajero: 'TOTAL', Rendiciones: r.filas.length, 'Total pagado': r.totalGeneral, 'Mano de obra facturada': r.totalManoObra });
+  porCerrajero.push({
+    Cerrajero: 'TOTAL',
+    Rendiciones: r.filas.length,
+    'Servicios (1001)': r.totalServicios,
+    'Urgencias (1009)': r.totalUrgencias,
+    'Total pagado': r.totalGeneral,
+    'Mano de obra facturada': r.totalManoObra,
+  });
   XLSX.utils.book_append_sheet(libro, XLSX.utils.json_to_sheet(porCerrajero), 'Por cerrajero');
   XLSX.utils.book_append_sheet(libro, XLSX.utils.json_to_sheet(r.filas), 'Rendiciones');
   const buffer = XLSX.write(libro, { type: 'buffer', bookType: 'xlsx' });

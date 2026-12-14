@@ -85,6 +85,9 @@ function fraccionCredito(venta_id) {
 // rendición distinto para este servicio puntual (ver porcentaje_urgencia en
 // cerrajeros); 0 significa que no tiene un % propio y se usa el general.
 const CODIGO_URGENCIA = '1009';
+// Código del servicio común (el que se cuenta como "Servicios" en el
+// resumen, al lado de las urgencias).
+const CODIGO_SERVICIO = '1001';
 
 // Descuento por tarjeta de crédito: reduce la mano de obra ANTES de aplicar el
 // % de rendición del cerrajero, en la proporción del total que se pagó con
@@ -568,7 +571,7 @@ function resumen({ desde, hasta }) {
   const porCerrajero = {};
   const grupo = (nombre) => {
     if (!porCerrajero[nombre]) {
-      porCerrajero[nombre] = { cerrajero_nombre: nombre, cantidad: 0, total_bruto: 0, total_descuentos: 0, total_pagar: 0, mano_obra: 0 };
+      porCerrajero[nombre] = { cerrajero_nombre: nombre, cantidad: 0, total_bruto: 0, total_descuentos: 0, total_pagar: 0, mano_obra: 0, servicios: 0, urgencias: 0 };
     }
     return porCerrajero[nombre];
   };
@@ -585,12 +588,15 @@ function resumen({ desde, hasta }) {
   // rendición) más el precio de rendición de los duplicados de llaves — la
   // misma base sobre la que se le calcula la rendición.
   // Un cerrajero que facturó pero todavía no se le rindió aparece igual,
-  // con 0 rendiciones.
+  // con 0 rendiciones. De paso se cuentan cuántos servicios (1001) y
+  // urgencias (1009) hizo cada uno, por cantidad.
   const condVentas = cond.replace(/r\.creado_en/g, 'v.cobrado_en');
   db.prepare(
     `SELECT c.nombre AS cerrajero_nombre,
             SUM(CASE WHEN f.usa_mano_obra = 1 THEN COALESCE(vi.monto_mano_obra, 0)
-                     ELSE COALESCE(p.precio_rendicion, 0) END * vi.cantidad) AS mano_obra
+                     ELSE COALESCE(p.precio_rendicion, 0) END * vi.cantidad) AS mano_obra,
+            SUM(CASE WHEN p.codigo = @codigo_servicio THEN vi.cantidad ELSE 0 END) AS servicios,
+            SUM(CASE WHEN p.codigo = @codigo_urgencia THEN vi.cantidad ELSE 0 END) AS urgencias
      FROM venta_items vi
      JOIN ventas v ON v.id = vi.venta_id
      JOIN cerrajeros c ON c.id = vi.cerrajero_id
@@ -599,15 +605,21 @@ function resumen({ desde, hasta }) {
      WHERE v.estado = 'cobrada' AND (f.usa_mano_obra = 1 OR f.usa_precio_rendicion = 1) ${condVentas}
      GROUP BY c.id`
   )
-    .all(params)
+    .all({ ...params, codigo_servicio: CODIGO_SERVICIO, codigo_urgencia: CODIGO_URGENCIA })
     .forEach((m) => {
-      if (m.mano_obra) grupo(m.cerrajero_nombre).mano_obra += m.mano_obra;
+      if (!m.mano_obra && !m.servicios && !m.urgencias) return;
+      const g = grupo(m.cerrajero_nombre);
+      g.mano_obra += m.mano_obra || 0;
+      g.servicios += m.servicios || 0;
+      g.urgencias += m.urgencias || 0;
     });
 
   const totalGeneral = filas.reduce((s, f) => s + f.total_pagar, 0);
   const lista = Object.values(porCerrajero);
   const totalManoObra = lista.reduce((s, g) => s + g.mano_obra, 0);
-  return { desde, hasta, filas, porCerrajero: lista, totalGeneral, totalManoObra };
+  const totalServicios = lista.reduce((s, g) => s + g.servicios, 0);
+  const totalUrgencias = lista.reduce((s, g) => s + g.urgencias, 0);
+  return { desde, hasta, filas, porCerrajero: lista, totalGeneral, totalManoObra, totalServicios, totalUrgencias };
 }
 
 // Un renglón por rendición (no por línea de detalle), para exportar a Excel.
