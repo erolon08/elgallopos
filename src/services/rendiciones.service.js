@@ -643,4 +643,6 @@ module.exports = {
   quitarDescuento,
   resumen,
   exportarFilas,
+  CODIGO_SERVICIO,
+  CODIGO_URGENCIA,
 };

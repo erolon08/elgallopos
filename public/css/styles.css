@@ -356,3 +356,23 @@ tr.row-selectable{cursor:pointer} tr.row-selectable:hover{background:var(--tint)
   body.modo-impresion-a4 .ticket{display:none!important}
   body.modo-impresion-a4 .ticket-a4{display:block!important;max-width:100%}
 }
+
+/* Servicios y urgencias por mes (Resumen): colores de serie fijos —
+   azul = servicios (1001), naranja = urgencias (1009) — en todos los temas. */
+.ser-mes{--ser-servicio:#257de0;--ser-urgencia:#f47230}
+.ser-mes-comparacion{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:12px}
+.ser-mes-dato{background:var(--tint);border-radius:10px;padding:10px 14px;min-width:200px}
+.ser-mes-dato .ser-mes-num{font-size:26px;font-weight:800;line-height:1.1}
+.ser-mes-dato .small{color:var(--muted)}
+.ser-mes-dato .ser-mes-num span{font-size:16px;vertical-align:middle;margin-left:4px}
+.ser-mes-leyenda{display:flex;gap:16px;font-size:13px;margin:4px 0 6px}
+.ser-mes-leyenda span::before{content:"";display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px;background:var(--c)}
+.ser-mes-grafico{width:100%;max-width:760px;height:auto;display:block;color:var(--ink)}
+.ser-mes-grafico .eje{fill:var(--muted);font-size:11px}
+.ser-mes-grafico .valor{fill:var(--ink);font-size:11px;font-weight:700}
+.ser-mes-grafico .grilla{stroke:var(--line);stroke-width:1}
+.ser-mes-grafico path{transition:opacity .15s}
+.ser-mes-grafico path:hover{opacity:.8}
+.var-sube{color:#008a17;font-weight:700}
+.var-baja{color:#c8102e;font-weight:700}
+.var-igual{color:var(--muted);font-weight:700}

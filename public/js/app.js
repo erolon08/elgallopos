@@ -8190,6 +8190,129 @@ function inicializarResumen() {
   cargarResumenVentas();
   cargarResumenRendiciones();
   cargarResumenGastos();
+  cargarServiciosPorMes();
+}
+
+// --- Servicios (1001) y urgencias (1009) por mes ---
+const MESES_CORTOS = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
+const MESES_LARGOS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+const nombreMes = (aaaaMm, largo) => (largo ? MESES_LARGOS : MESES_CORTOS)[Number(aaaaMm.slice(5, 7)) - 1];
+const diaDe = (fecha) => Number(fecha.slice(8, 10));
+
+// "▲ +15%" / "▼ −8%" / "= 0%" contra el valor anterior (texto + flecha,
+// no solo color). Sin valor anterior no hay porcentaje que calcular.
+function variacionHtml(actual, anterior) {
+  if (!anterior) return actual ? '<span class="var-sube">▲ nuevo</span>' : '<span class="var-igual">—</span>';
+  const pct = Math.round(((actual - anterior) / anterior) * 100);
+  if (pct > 0) return `<span class="var-sube">▲ +${pct}%</span>`;
+  if (pct < 0) return `<span class="var-baja">▼ −${Math.abs(pct)}%</span>`;
+  return '<span class="var-igual">= 0%</span>';
+}
+
+// Barras agrupadas por mes (cantidad): servicios y urgencias. El mes en
+// curso va más claro porque todavía no terminó. Pasando el mouse por cada
+// barra se ve el detalle; los números exactos están en la tabla de abajo.
+function graficoServiciosPorMes(meses) {
+  const W = 640, H = 230, izq = 34, der = 6, arriba = 20, abajo = 36;
+  const maximo = Math.max(1, ...meses.flatMap((m) => [m.servicios.cantidad, m.urgencias.cantidad]));
+  const paso = Math.max(1, Math.ceil(maximo / 4));
+  const tope = paso * 4;
+  const altoUtil = H - arriba - abajo;
+  const y = (v) => arriba + altoUtil - (v / tope) * altoUtil;
+  const anchoGrupo = (W - izq - der) / meses.length;
+  const anchoBarra = Math.min(34, anchoGrupo * 0.32);
+  const conValores = meses.length <= 6;
+  const barra = (x, valor, color, opacidad, titulo) => {
+    const yv = y(valor), alto = H - abajo - yv;
+    if (alto <= 0) return '';
+    const r = Math.min(4, alto, anchoBarra / 2);
+    const d = `M${x},${H - abajo} V${yv + r} Q${x},${yv} ${x + r},${yv} H${x + anchoBarra - r} Q${x + anchoBarra},${yv} ${x + anchoBarra},${yv + r} V${H - abajo} Z`;
+    return `<path d="${d}" style="fill:${color};fill-opacity:${opacidad}"><title>${escapeHtml(titulo)}</title></path>` +
+      (conValores ? `<text class="valor" x="${x + anchoBarra / 2}" y="${yv - 4}" text-anchor="middle">${valor}</text>` : '');
+  };
+  let grilla = '';
+  for (let i = 0; i <= 4; i++) {
+    const v = paso * i;
+    grilla += `<line class="grilla" x1="${izq}" x2="${W - der}" y1="${y(v)}" y2="${y(v)}"/><text class="eje" x="${izq - 6}" y="${y(v) + 4}" text-anchor="end">${v}</text>`;
+  }
+  const grupos = meses
+    .map((m, i) => {
+      const centro = izq + anchoGrupo * i + anchoGrupo / 2;
+      const opacidad = m.en_curso ? 0.5 : 1;
+      const etiquetaMes = `${nombreMes(m.mes, true)} ${m.mes.slice(0, 4)}${m.en_curso ? ` (al ${diaDe(m.hasta)})` : ''}`;
+      return (
+        barra(centro - anchoBarra - 1, m.servicios.cantidad, 'var(--ser-servicio)', opacidad, `${etiquetaMes}: ${m.servicios.cantidad} servicios — ${moneyStr(m.servicios.importe)}`) +
+        barra(centro + 1, m.urgencias.cantidad, 'var(--ser-urgencia)', opacidad, `${etiquetaMes}: ${m.urgencias.cantidad} urgencias — ${moneyStr(m.urgencias.importe)}`) +
+        `<text class="eje" x="${centro}" y="${H - abajo + 15}" text-anchor="middle">${nombreMes(m.mes)}${meses.length <= 6 ? ' ' + m.mes.slice(2, 4) : ''}</text>` +
+        (m.en_curso ? `<text class="eje" x="${centro}" y="${H - abajo + 28}" text-anchor="middle">(al ${diaDe(m.hasta)})</text>` : '')
+      );
+    })
+    .join('');
+  return `<svg class="ser-mes-grafico" viewBox="0 0 ${W} ${H}" role="img" aria-label="Servicios y urgencias por mes">${grilla}${grupos}</svg>`;
+}
+
+async function cargarServiciosPorMes() {
+  const meses = document.getElementById('resSerMeses').value;
+  const cont = document.getElementById('resSerResultado');
+  let r;
+  try {
+    r = await (await fetch('/api/reportes/servicios-por-mes?meses=' + encodeURIComponent(meses))).json();
+  } catch {
+    cont.innerHTML = '<p class="small">No se pudo cargar.</p>';
+    return;
+  }
+  const lista = r.meses;
+  const actual = lista[lista.length - 1];
+  const ant = r.mismoPeriodoAnterior;
+  const mesActual = nombreMes(actual.mes, true);
+  const mesAnterior = nombreMes(ant.desde.slice(0, 7), true);
+  const rangoActual = `del 1 al ${diaDe(actual.hasta)}`;
+  const rangoAnterior = `del 1 al ${diaDe(ant.hasta)}`;
+  const dato = (titulo, cant, cantAnt, imp, impAnt) => `
+    <div class="ser-mes-dato">
+      <div class="small">${titulo}</div>
+      <div class="ser-mes-num">${cant} ${variacionHtml(cant, cantAnt)}</div>
+      <div class="small">${moneyStr(imp)} facturado · ${mesAnterior} ${rangoAnterior}: ${cantAnt} (${moneyStr(impAnt)})</div>
+    </div>`;
+  const comparacion = `
+    <p style="margin:0 0 8px"><b>En lo que va de ${mesActual}</b> (${rangoActual}) comparado con <b>${mesAnterior} ${rangoAnterior}</b>:</p>
+    <div class="ser-mes-comparacion">
+      ${dato(`Servicios (${r.codigos.servicio})`, actual.servicios.cantidad, ant.servicios.cantidad, actual.servicios.importe, ant.servicios.importe)}
+      ${dato(`Urgencias (${r.codigos.urgencia})`, actual.urgencias.cantidad, ant.urgencias.cantidad, actual.urgencias.importe, ant.urgencias.importe)}
+      ${dato('Total', actual.servicios.cantidad + actual.urgencias.cantidad, ant.servicios.cantidad + ant.urgencias.cantidad, actual.servicios.importe + actual.urgencias.importe, ant.servicios.importe + ant.urgencias.importe)}
+    </div>`;
+  // Tabla: cada mes contra el mes anterior completo; el mes en curso, contra
+  // los mismos días del mes anterior (si no, siempre parecería que baja).
+  const filas = lista
+    .map((m, i) => {
+      const total = m.servicios.cantidad + m.urgencias.cantidad;
+      let variacion = '<span class="var-igual">—</span>';
+      if (m.en_curso) {
+        variacion = `${variacionHtml(total, ant.servicios.cantidad + ant.urgencias.cantidad)} <span class="small">vs ${MESES_CORTOS[Number(ant.desde.slice(5, 7)) - 1].toLowerCase()} ${rangoAnterior}</span>`;
+      } else if (i > 0) {
+        const p = lista[i - 1];
+        variacion = variacionHtml(total, p.servicios.cantidad + p.urgencias.cantidad);
+      }
+      return `<tr>
+        <td>${nombreMes(m.mes, true)[0].toUpperCase() + nombreMes(m.mes, true).slice(1)} ${m.mes.slice(0, 4)}${m.en_curso ? ` <span class="small">(al ${diaDe(m.hasta)})</span>` : ''}</td>
+        <td class="a4-num">${m.servicios.cantidad}</td><td class="a4-num">${moneyStr(m.servicios.importe)}</td>
+        <td class="a4-num">${m.urgencias.cantidad}</td><td class="a4-num">${moneyStr(m.urgencias.importe)}</td>
+        <td class="a4-num"><b>${total}</b></td><td class="a4-num"><b>${moneyStr(m.servicios.importe + m.urgencias.importe)}</b></td>
+        <td>${variacion}</td>
+      </tr>`;
+    })
+    .join('');
+  cont.innerHTML = `
+    <div class="ser-mes">
+      ${comparacion}
+      <div class="ser-mes-leyenda"><span style="--c:var(--ser-servicio)">Servicios (${r.codigos.servicio})</span><span style="--c:var(--ser-urgencia)">Urgencias (${r.codigos.urgencia})</span><span class="small" style="color:var(--muted)">el mes en curso va más claro</span></div>
+      ${graficoServiciosPorMes(lista)}
+      <div class="table-wrap" style="margin-top:12px"><table>
+        <thead><tr><th>Mes</th><th>Servicios</th><th>Facturado servicios</th><th>Urgencias</th><th>Facturado urgencias</th><th>Total</th><th>Total facturado</th><th>vs mes anterior</th></tr></thead>
+        <tbody>${filas}</tbody>
+      </table></div>
+      <p class="small" style="margin-top:8px">Cantidad de ${r.codigos.servicio} y ${r.codigos.urgencia} en ventas cobradas (sin anuladas). Facturado: lo que pagó el cliente por esas líneas, con su parte del descuento general y sin lo pagado con Canje.</p>
+    </div>`;
 }
 
 function resumenA4Header(titulo, desde, hasta) {

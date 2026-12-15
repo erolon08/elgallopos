@@ -1,4 +1,5 @@
 const db = require('../db');
+const { CODIGO_SERVICIO, CODIGO_URGENCIA } = require('./rendiciones.service');
 
 // Parte de la venta "v" pagada con Canje (mercadería/trabajo, no plata).
 const SQL_CANJE_DE_VENTA = "COALESCE((SELECT SUM(vpc.monto) FROM venta_pagos vpc WHERE vpc.venta_id = v.id AND vpc.forma_pago = 'Canje'), 0)";
@@ -615,7 +616,63 @@ function exportarFilasConsulta({ producto_id, familia_id, anio, mes, desde, hast
   return { nombre: familia.nombre, periodo, filas };
 }
 
+// Servicios (1001) y urgencias (1009) vendidos entre dos fechas: cantidad
+// y lo facturado de cada uno (mismo cálculo por línea que ventasPorFamilia:
+// con su parte del descuento general y sin lo pagado con Canje).
+function serviciosEnRango(desde, hasta) {
+  const filas = db
+    .prepare(
+      `SELECT p.codigo, SUM(vi.cantidad) AS cantidad,
+              SUM((vi.cantidad * vi.precio_unitario - COALESCE(vi.descuento, 0))
+                  * CASE WHEN v.subtotal > 0 THEN (v.total - ${SQL_CANJE_DE_VENTA}) / v.subtotal ELSE 0 END) AS importe
+       FROM venta_items vi
+       JOIN ventas v ON v.id = vi.venta_id
+       JOIN productos p ON p.id = vi.producto_id
+       WHERE v.estado = 'cobrada' AND p.codigo IN (@servicio, @urgencia)
+         AND date(v.cobrado_en) BETWEEN date(@desde) AND date(@hasta)
+       GROUP BY p.codigo`
+    )
+    .all({ servicio: CODIGO_SERVICIO, urgencia: CODIGO_URGENCIA, desde, hasta });
+  const de = (codigo) => {
+    const f = filas.find((x) => String(x.codigo) === codigo) || {};
+    return { cantidad: f.cantidad || 0, importe: Math.round(f.importe || 0) };
+  };
+  return { servicios: de(CODIGO_SERVICIO), urgencias: de(CODIGO_URGENCIA) };
+}
+
+// Servicios y urgencias mes a mes, de los últimos `meses` meses (el actual,
+// "en lo que va del mes", incluido). Como el mes en curso está incompleto,
+// además se lo compara contra los mismos días del mes anterior (del 1 al
+// día de hoy): es la comparación justa para ver si se viene en alza o en baja.
+function serviciosPorMes({ meses = 3 } = {}) {
+  const n = Math.min(24, Math.max(1, Math.floor(Number(meses)) || 3));
+  const hoy = new Date();
+  const dos = (x) => String(x).padStart(2, '0');
+  const iso = (d) => `${d.getFullYear()}-${dos(d.getMonth() + 1)}-${dos(d.getDate())}`;
+  const lista = [];
+  for (let i = n - 1; i >= 0; i--) {
+    const inicio = new Date(hoy.getFullYear(), hoy.getMonth() - i, 1);
+    const fin = i === 0 ? hoy : new Date(inicio.getFullYear(), inicio.getMonth() + 1, 0);
+    lista.push({
+      mes: iso(inicio).slice(0, 7),
+      desde: iso(inicio),
+      hasta: iso(fin),
+      en_curso: i === 0,
+      ...serviciosEnRango(iso(inicio), iso(fin)),
+    });
+  }
+  const inicioAnterior = new Date(hoy.getFullYear(), hoy.getMonth() - 1, 1);
+  const diasMesAnterior = new Date(hoy.getFullYear(), hoy.getMonth(), 0).getDate();
+  const finAnterior = new Date(inicioAnterior.getFullYear(), inicioAnterior.getMonth(), Math.min(hoy.getDate(), diasMesAnterior));
+  return {
+    codigos: { servicio: CODIGO_SERVICIO, urgencia: CODIGO_URGENCIA },
+    meses: lista,
+    mismoPeriodoAnterior: { desde: iso(inicioAnterior), hasta: iso(finAnterior), ...serviciosEnRango(iso(inicioAnterior), iso(finAnterior)) },
+  };
+}
+
 module.exports = {
+  serviciosPorMes,
   dashboard,
   aniosDisponibles,
   consultaProducto,
