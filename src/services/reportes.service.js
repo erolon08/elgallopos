@@ -619,7 +619,15 @@ function exportarFilasConsulta({ producto_id, familia_id, anio, mes, desde, hast
 // Servicios (1001) y urgencias (1009) vendidos entre dos fechas: cantidad
 // y lo facturado de cada uno (mismo cálculo por línea que ventasPorFamilia:
 // con su parte del descuento general y sin lo pagado con Canje).
-function serviciosEnRango(desde, hasta) {
+// `excluir`: ids de cerrajeros que no se cuentan (0 = líneas sin cerrajero).
+function serviciosEnRango(desde, hasta, excluir = []) {
+  const params = { servicio: CODIGO_SERVICIO, urgencia: CODIGO_URGENCIA, desde, hasta };
+  excluir.forEach((id, i) => {
+    params[`excl${i}`] = id;
+  });
+  const condExcluir = excluir.length
+    ? `AND COALESCE(vi.cerrajero_id, 0) NOT IN (${excluir.map((_, i) => `@excl${i}`).join(',')})`
+    : '';
   const filas = db
     .prepare(
       `SELECT p.codigo, SUM(vi.cantidad) AS cantidad,
@@ -629,10 +637,10 @@ function serviciosEnRango(desde, hasta) {
        JOIN ventas v ON v.id = vi.venta_id
        JOIN productos p ON p.id = vi.producto_id
        WHERE v.estado = 'cobrada' AND p.codigo IN (@servicio, @urgencia)
-         AND date(v.cobrado_en) BETWEEN date(@desde) AND date(@hasta)
+         AND date(v.cobrado_en) BETWEEN date(@desde) AND date(@hasta) ${condExcluir}
        GROUP BY p.codigo`
     )
-    .all({ servicio: CODIGO_SERVICIO, urgencia: CODIGO_URGENCIA, desde, hasta });
+    .all(params);
   const de = (codigo) => {
     const f = filas.find((x) => String(x.codigo) === codigo) || {};
     return { cantidad: f.cantidad || 0, importe: Math.round(f.importe || 0) };
@@ -644,8 +652,9 @@ function serviciosEnRango(desde, hasta) {
 // "en lo que va del mes", incluido). Como el mes en curso está incompleto,
 // además se lo compara contra los mismos días del mes anterior (del 1 al
 // día de hoy): es la comparación justa para ver si se viene en alza o en baja.
-function serviciosPorMes({ meses = 3 } = {}) {
+function serviciosPorMes({ meses = 3, excluir = [] } = {}) {
   const n = Math.min(24, Math.max(1, Math.floor(Number(meses)) || 3));
+  const ex = excluir.map(Number).filter((x) => Number.isInteger(x) && x >= 0);
   const hoy = new Date();
   const dos = (x) => String(x).padStart(2, '0');
   const iso = (d) => `${d.getFullYear()}-${dos(d.getMonth() + 1)}-${dos(d.getDate())}`;
@@ -658,7 +667,7 @@ function serviciosPorMes({ meses = 3 } = {}) {
       desde: iso(inicio),
       hasta: iso(fin),
       en_curso: i === 0,
-      ...serviciosEnRango(iso(inicio), iso(fin)),
+      ...serviciosEnRango(iso(inicio), iso(fin), ex),
     });
   }
   const inicioAnterior = new Date(hoy.getFullYear(), hoy.getMonth() - 1, 1);
@@ -667,7 +676,8 @@ function serviciosPorMes({ meses = 3 } = {}) {
   return {
     codigos: { servicio: CODIGO_SERVICIO, urgencia: CODIGO_URGENCIA },
     meses: lista,
-    mismoPeriodoAnterior: { desde: iso(inicioAnterior), hasta: iso(finAnterior), ...serviciosEnRango(iso(inicioAnterior), iso(finAnterior)) },
+    excluidos: ex,
+    mismoPeriodoAnterior: { desde: iso(inicioAnterior), hasta: iso(finAnterior), ...serviciosEnRango(iso(inicioAnterior), iso(finAnterior), ex) },
   };
 }
 

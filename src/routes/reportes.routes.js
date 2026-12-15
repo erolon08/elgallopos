@@ -56,7 +56,8 @@ router.get('/resumen-ventas', (req, res) => {
 });
 
 router.get('/servicios-por-mes', (req, res) => {
-  res.json(reportesService.serviciosPorMes({ meses: req.query.meses }));
+  const excluir = String(req.query.excluir || '').split(',').filter(Boolean).map(Number);
+  res.json(reportesService.serviciosPorMes({ meses: req.query.meses, excluir }));
 });
 
 router.get('/productos-vs-servicios', (req, res) => {

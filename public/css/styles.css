@@ -376,3 +376,6 @@ tr.row-selectable{cursor:pointer} tr.row-selectable:hover{background:var(--tint)
 .var-sube{color:#008a17;font-weight:700}
 .var-baja{color:#c8102e;font-weight:700}
 .var-igual{color:var(--muted);font-weight:700}
+.res-cerr{margin-top:10px}
+.res-cerr-titulo{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:13px;margin-bottom:6px}
+.res-cerr-titulo .btn{padding:3px 10px;font-size:12px}

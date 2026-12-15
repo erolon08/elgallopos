@@ -8177,8 +8177,79 @@ async function cargarVentasPorFamilia() {
     <p class="small" style="margin-top:8px">Ventas cobradas, sin lo pagado con Canje. A cada producto se le descuenta su parte del descuento general de la venta, así la suma de todas las familias da igual al total facturado.</p>`;
 }
 
+// --- Cerrajeros que entran en los resúmenes de rendiciones y de servicios ---
+// Se guarda a quiénes se EXCLUYE (no a quiénes se incluye): así un
+// cerrajero nuevo entra solo. La elección es la misma para las dos
+// tarjetas y queda guardada en esta PC (si el navegador no deja guardar,
+// simplemente arranca con todos). 0 = líneas de venta sin cerrajero.
+const CLAVE_CERR_EXCLUIDOS = 'gallo_resumen_cerrajeros_excluidos';
+const resCerrExcluidos = new Set();
+let resCerrLista = [];
+try {
+  (JSON.parse(localStorage.getItem(CLAVE_CERR_EXCLUIDOS) || '[]') || []).forEach((id) => resCerrExcluidos.add(Number(id)));
+} catch {
+  // sin almacenamiento local: arranca con todos
+}
+function guardarCerrExcluidos() {
+  try {
+    localStorage.setItem(CLAVE_CERR_EXCLUIDOS, JSON.stringify([...resCerrExcluidos]));
+  } catch {
+    // no se pudo guardar: vale igual para esta sesión
+  }
+}
+const paramExcluirCerrajeros = () => [...resCerrExcluidos].join(',');
+function nombresCerrExcluidos(conSinAsignar) {
+  const items = resCerrLista.map((c) => ({ id: c.id, nombre: c.nombre }));
+  if (conSinAsignar) items.push({ id: 0, nombre: 'Sin cerrajero asignado' });
+  return items.filter((i) => resCerrExcluidos.has(i.id)).map((i) => i.nombre);
+}
+async function cargarListaCerrajerosResumen() {
+  try {
+    resCerrLista = await (await fetch('/api/cerrajeros?todos=1')).json();
+  } catch {
+    resCerrLista = [];
+  }
+  renderFiltroCerrajerosResumen();
+}
+function renderFiltroCerrajerosResumen() {
+  const html = (conSinAsignar) => {
+    const items = resCerrLista.map((c) => ({ id: c.id, nombre: c.nombre + (c.activo ? '' : ' (inactivo)') }));
+    if (conSinAsignar) items.push({ id: 0, nombre: 'Sin cerrajero asignado' });
+    const fuera = nombresCerrExcluidos(conSinAsignar);
+    return `
+      <div class="res-cerr-titulo"><b>Cerrajeros:</b> ${fuera.length ? `todos menos ${escapeHtml(fuera.join(', '))}` : 'todos'}
+        ${fuera.length ? '<button class="btn light" onclick="resCerrTodos()">Incluir a todos</button>' : ''}</div>
+      <div class="res-fam-lista">${items
+        .map((i) => {
+          const incluido = !resCerrExcluidos.has(i.id);
+          return `<label class="res-fam-chip ${incluido ? 'on' : ''}"><input type="checkbox" ${incluido ? 'checked' : ''} onchange="resCerrCambiar(${i.id}, this.checked)"> ${escapeHtml(i.nombre)}</label>`;
+        })
+        .join('')}</div>`;
+  };
+  const rend = document.getElementById('resRendCerrajeros');
+  if (rend) rend.innerHTML = html(false);
+  const ser = document.getElementById('resSerCerrajeros');
+  if (ser) ser.innerHTML = html(true);
+}
+function resCerrCambiar(id, incluido) {
+  if (incluido) resCerrExcluidos.delete(id);
+  else resCerrExcluidos.add(id);
+  guardarCerrExcluidos();
+  renderFiltroCerrajerosResumen();
+  cargarResumenRendiciones();
+  cargarServiciosPorMes();
+}
+function resCerrTodos() {
+  resCerrExcluidos.clear();
+  guardarCerrExcluidos();
+  renderFiltroCerrajerosResumen();
+  cargarResumenRendiciones();
+  cargarServiciosPorMes();
+}
+
 function inicializarResumen() {
   renderResFamLista();
+  cargarListaCerrajerosResumen();
   if (document.getElementById('resVentasDesde').value) return; // ya se inicializó antes, no pisar lo que eligió el usuario
   const hoy = new Date();
   const primerDiaMes = new Date(hoy.getFullYear(), hoy.getMonth(), 1).toISOString().slice(0, 10);
@@ -8256,7 +8327,8 @@ async function cargarServiciosPorMes() {
   const cont = document.getElementById('resSerResultado');
   let r;
   try {
-    r = await (await fetch('/api/reportes/servicios-por-mes?meses=' + encodeURIComponent(meses))).json();
+    const excluir = resCerrExcluidos.size ? '&excluir=' + encodeURIComponent(paramExcluirCerrajeros()) : '';
+    r = await (await fetch('/api/reportes/servicios-por-mes?meses=' + encodeURIComponent(meses) + excluir)).json();
   } catch {
     cont.innerHTML = '<p class="small">No se pudo cargar.</p>';
     return;
@@ -8397,6 +8469,7 @@ async function cargarResumenRendiciones() {
   const params = new URLSearchParams();
   if (desde) params.set('desde', desde);
   if (hasta) params.set('hasta', hasta);
+  if (resCerrExcluidos.size) params.set('excluir', paramExcluirCerrajeros());
   const r = await (await fetch('/api/rendiciones/resumen?' + params.toString())).json();
   ultimoResumenRendiciones = r;
   const filas = r.porCerrajero
@@ -8413,6 +8486,7 @@ function descargarExcelResumenRendiciones() {
   const params = new URLSearchParams();
   if (desde) params.set('desde', desde);
   if (hasta) params.set('hasta', hasta);
+  if (resCerrExcluidos.size) params.set('excluir', paramExcluirCerrajeros());
   window.open('/api/rendiciones/exportar?' + params.toString(), '_blank');
 }
 async function verResumenRendicionesA4() {
@@ -8427,6 +8501,7 @@ async function verResumenRendicionesA4() {
       <thead><tr><th>Cerrajero</th><th>Rendiciones</th><th>Servicios</th><th>Urgencias</th><th>Total pagado</th><th>Mano de obra facturada</th></tr></thead>
       <tbody>${filas}</tbody>
     </table>
+    ${nombresCerrExcluidos(false).length ? `<p class="a4-muted">No incluye a: ${escapeHtml(nombresCerrExcluidos(false).join(', '))}.</p>` : ''}
     <p class="a4-muted">Servicios y urgencias: cantidad de 1001 y de 1009 que hizo cada cerrajero (total servicios: ${money.format(r.totalServicios || 0)}, total urgencias: ${money.format(r.totalUrgencias || 0)}). Mano de obra facturada: la de los servicios de cada cerrajero más el monto de rendición de los duplicados de llaves. Todo en ventas cobradas dentro del período.</p>
     <div class="a4-total">TOTAL PAGADO: $ ${money.format(r.totalGeneral)} — MANO DE OBRA FACTURADA: $ ${money.format(r.totalManoObra || 0)}</div>
   `;

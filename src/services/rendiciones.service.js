@@ -547,9 +547,16 @@ function borrarDefinitivo(id) {
 // Resumen de rendiciones YA GENERADAS (no de trabajos pendientes) en un
 // período, agrupado por cerrajero — para el menú Resumen: "cuánto le pagué
 // a cada cerrajero entre estas fechas".
-function resumen({ desde, hasta }) {
+// `excluir`: ids de cerrajeros que no entran en el resumen (ej. la persona
+// de limpieza, o el que hace solo codificados o autos).
+function resumen({ desde, hasta, excluir = [] }) {
   const params = {};
   let cond = '';
+  const idsExcluidos = excluir.map(Number).filter((n) => Number.isInteger(n) && n > 0);
+  idsExcluidos.forEach((id, i) => {
+    params[`excl${i}`] = id;
+  });
+  const enExcluidos = idsExcluidos.map((_, i) => `@excl${i}`).join(',');
   if (desde) {
     cond += ' AND date(r.creado_en) >= date(@desde)';
     params.desde = desde;
@@ -563,7 +570,7 @@ function resumen({ desde, hasta }) {
       `SELECT r.id, r.creado_en, r.fecha_desde, r.fecha_hasta, r.estado, r.total_bruto, r.total_descuentos, r.total_pagar,
               c.nombre AS cerrajero_nombre
        FROM rendiciones r JOIN cerrajeros c ON c.id = r.cerrajero_id
-       WHERE 1=1 ${cond}
+       WHERE 1=1 ${cond} ${idsExcluidos.length ? `AND r.cerrajero_id NOT IN (${enExcluidos})` : ''}
        ORDER BY r.creado_en`
     )
     .all(params);
@@ -603,6 +610,7 @@ function resumen({ desde, hasta }) {
      JOIN productos p ON p.id = vi.producto_id
      JOIN familias f ON f.id = p.familia_id
      WHERE v.estado = 'cobrada' AND (f.usa_mano_obra = 1 OR f.usa_precio_rendicion = 1) ${condVentas}
+       ${idsExcluidos.length ? `AND vi.cerrajero_id NOT IN (${enExcluidos})` : ''}
      GROUP BY c.id`
   )
     .all({ ...params, codigo_servicio: CODIGO_SERVICIO, codigo_urgencia: CODIGO_URGENCIA })
@@ -619,12 +627,12 @@ function resumen({ desde, hasta }) {
   const totalManoObra = lista.reduce((s, g) => s + g.mano_obra, 0);
   const totalServicios = lista.reduce((s, g) => s + g.servicios, 0);
   const totalUrgencias = lista.reduce((s, g) => s + g.urgencias, 0);
-  return { desde, hasta, filas, porCerrajero: lista, totalGeneral, totalManoObra, totalServicios, totalUrgencias };
+  return { desde, hasta, excluidos: idsExcluidos, filas, porCerrajero: lista, totalGeneral, totalManoObra, totalServicios, totalUrgencias };
 }
 
 // Un renglón por rendición (no por línea de detalle), para exportar a Excel.
-function exportarFilas({ desde, hasta }) {
-  return resumen({ desde, hasta }).filas;
+function exportarFilas({ desde, hasta, excluir }) {
+  return resumen({ desde, hasta, excluir }).filas;
 }
 
 module.exports = {

@@ -4,14 +4,17 @@ const rendicionesService = require('../services/rendiciones.service');
 
 const router = express.Router();
 
+// "?excluir=3,7": ids de cerrajeros que no entran en el resumen.
+const idsExcluidos = (txt) => String(txt || '').split(',').map(Number).filter((n) => Number.isInteger(n) && n >= 0);
+
 router.get('/resumen', (req, res) => {
-  const { desde, hasta } = req.query;
-  res.json(rendicionesService.resumen({ desde, hasta }));
+  const { desde, hasta, excluir } = req.query;
+  res.json(rendicionesService.resumen({ desde, hasta, excluir: idsExcluidos(excluir) }));
 });
 
 router.get('/exportar', (req, res) => {
-  const { desde, hasta } = req.query;
-  const r = rendicionesService.resumen({ desde, hasta });
+  const { desde, hasta, excluir } = req.query;
+  const r = rendicionesService.resumen({ desde, hasta, excluir: idsExcluidos(excluir) });
   const libro = XLSX.utils.book_new();
   const porCerrajero = r.porCerrajero.map((c) => ({
     Cerrajero: c.cerrajero_nombre,
