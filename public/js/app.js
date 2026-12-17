@@ -889,6 +889,13 @@ async function previsualizarActualizarPrecios() {
 // puntual dentro de los ~cientos que puede tocar un cambio masivo — no
 // restringe lo que se va a aplicar (eso sigue siendo TODO lo que matchea
 // proveedor/familia, filtrado o no).
+// Celda de la vista previa: el valor nuevo arriba y "antes $…" abajo (si
+// no cambia, el valor solo).
+function masPrecCelda(actual, nuevo, resaltar) {
+  if (Number(actual) === Number(nuevo)) return `<span style="white-space:nowrap">$ ${money.format(actual)}</span>`;
+  const n = `<span style="white-space:nowrap">$ ${money.format(nuevo)}</span>`;
+  return `${resaltar ? `<b>${n}</b>` : n}<br><span class="small" style="color:var(--muted);white-space:nowrap">antes $ ${money.format(actual)}</span>`;
+}
 function renderMasPrecPreview() {
   const q = (document.getElementById('masPrecFiltro').value || '').trim().toLowerCase();
   const filas = q
@@ -900,8 +907,11 @@ function renderMasPrecPreview() {
         .map(
           (f) =>
             f.sin_costo
-              ? `<tr><td>${escapeHtml(f.codigo)}</td><td>${escapeHtml(f.descripcion)}</td><td colspan="2" class="small">Sin costo cargado</td><td>$ ${money.format(f.precio_final_actual)}</td><td class="small">no se toca</td></tr>`
-              : `<tr><td>${escapeHtml(f.codigo)}</td><td>${escapeHtml(f.descripcion)}</td><td>$ ${money.format(f.costo_actual)}</td><td>$ ${money.format(f.costo_nuevo)}</td><td>$ ${money.format(f.precio_final_actual)}</td><td><b>$ ${money.format(f.precio_final_nuevo)}</b></td></tr>`
+              ? `<tr><td>${escapeHtml(f.codigo)}</td><td>${escapeHtml(f.descripcion)}</td><td class="small">Sin costo cargado</td><td colspan="3" class="small">no se toca ($ ${money.format(f.precio_final_actual)} / $ ${money.format(f.precio_debito_actual)} / $ ${money.format(f.precio_efectivo_actual)})</td></tr>`
+              : `<tr><td>${escapeHtml(f.codigo)}</td><td>${escapeHtml(f.descripcion)}</td><td>${masPrecCelda(f.costo_actual, f.costo_nuevo, false)}</td><td>${masPrecCelda(f.precio_final_actual, f.precio_final_nuevo, true)}</td>` +
+                (f.precio_unico
+                  ? '<td colspan="2" class="small">precio único (duplicados)</td></tr>'
+                  : `<td>${masPrecCelda(f.precio_debito_actual, f.precio_debito_nuevo, true)}</td><td>${masPrecCelda(f.precio_efectivo_actual, f.precio_efectivo_nuevo, true)}</td></tr>`)
         )
         .join('')
     : '<tr><td colspan="6">Ningún producto de la vista previa matchea ese filtro.</td></tr>';

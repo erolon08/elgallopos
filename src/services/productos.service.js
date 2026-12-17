@@ -382,6 +382,11 @@ function previsualizarActualizacionMasiva({ proveedor_id, familia_id, ...paramet
       costo_nuevo: nuevo ? nuevo.costo : p.costo,
       precio_final_actual: p.precio_final,
       precio_final_nuevo: nuevo ? nuevo.precio_final : p.precio_final,
+      precio_debito_actual: p.precio_debito,
+      precio_debito_nuevo: nuevo ? nuevo.precio_debito : p.precio_debito,
+      precio_efectivo_actual: p.precio_efectivo,
+      precio_efectivo_nuevo: nuevo ? nuevo.precio_efectivo : p.precio_efectivo,
+      precio_unico: !!p.usa_precio_rendicion,
       sin_costo: !nuevo,
     };
   });
