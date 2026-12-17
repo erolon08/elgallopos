@@ -556,7 +556,7 @@ function recalcularPreview() {
 
 // Formas de calcular el precio final desde el costo: el margen va en un input
 // (el que leen los cálculos) y al lado un selector con las dos formas fijas
-// del negocio — 115% (costo × 2,15) y 90,5% (costo × 1,905) — más "Otro
+// del negocio — 115% (costo × 2,15), 90,5% (costo × 1,905) y 80% (costo × 1,8) — más "Otro
 // margen…", que muestra el input para escribir cualquier otro %. Un
 // selector con opción "" (vacío) deja el input vacío ("no tocar el costo").
 function aplicarFormaCalculo(selectId, inputId) {
@@ -805,7 +805,7 @@ function parametrosMasPrec() {
     return null;
   }
   if (!esNumero(margen)) {
-    alert('Escribí el margen sobre el costo (o elegí 115% / 90,5%).');
+    alert('Escribí el margen sobre el costo (o elegí 115% / 90,5% / 80%).');
     return null;
   }
   return { ...p, aumento_costo, margen };
