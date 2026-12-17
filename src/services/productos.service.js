@@ -1,5 +1,8 @@
 const db = require('../db');
-const { calcularPrecios, parsearRecargos, roundUpTo100 } = require('./pricing.service');
+const { calcularPrecios, parsearRecargos, roundUpTo100, precioInicioDesdeCosto } = require('./pricing.service');
+
+// Precio de inicio: vacío o 0 = no se usa (NULL).
+const precioInicioDe = (v) => (v != null && v !== '' && Number(v) > 0 ? Number(v) : null);
 
 function estadoStock(p) {
   if (p.stock_actual <= 0) return 'sin_stock';
@@ -93,6 +96,8 @@ function exportarFilas(filtros) {
     'Descripción': p.descripcion,
     Familia: p.familia,
     Proveedor: p.proveedor || '',
+    'Precio de inicio': p.precio_inicio ?? '',
+    'Descuento %': p.precio_inicio ? p.descuento_inicio : '',
     Costo: p.costo,
     'Precio final': p.precio_final,
     'Débito/Transf.': p.precio_debito,
@@ -187,9 +192,9 @@ function crear(datos) {
     .prepare(
       `INSERT INTO productos
         (codigo, descripcion, familia_id, proveedor_id, costo, precio_final, precio_debito, precio_efectivo,
-         precio_rendicion, recargos_mano_obra, usar_regla_automatica, iva, stock_minimo, favorito, es_pila)
+         precio_rendicion, recargos_mano_obra, usar_regla_automatica, precio_inicio, descuento_inicio, iva, stock_minimo, favorito, es_pila)
        VALUES (@codigo, @descripcion, @familia_id, @proveedor_id, @costo, @precio_final, @precio_debito, @precio_efectivo,
-         @precio_rendicion, @recargos_mano_obra, @usar_regla_automatica, @iva, @stock_minimo, @favorito, @es_pila)`
+         @precio_rendicion, @recargos_mano_obra, @usar_regla_automatica, @precio_inicio, @descuento_inicio, @iva, @stock_minimo, @favorito, @es_pila)`
     )
     .run({
       codigo: String(datos.codigo).trim(),
@@ -198,6 +203,8 @@ function crear(datos) {
       proveedor_id: datos.proveedor_id || null,
       ...precioCalculado,
       precio_rendicion: datos.precio_rendicion != null && datos.precio_rendicion !== '' ? Number(datos.precio_rendicion) : null,
+      precio_inicio: precioInicioDe(datos.precio_inicio),
+      descuento_inicio: Number(datos.descuento_inicio) || 0,
       iva: Number(datos.iva) || 0,
       stock_minimo: Number(datos.stock_minimo) || 0,
       favorito: datos.favorito ? 1 : 0,
@@ -230,7 +237,7 @@ function actualizar(id, datos) {
        codigo = @codigo, descripcion = @descripcion, familia_id = @familia_id, proveedor_id = @proveedor_id,
        costo = @costo, precio_final = @precio_final, precio_debito = @precio_debito, precio_efectivo = @precio_efectivo,
        precio_rendicion = @precio_rendicion, recargos_mano_obra = @recargos_mano_obra,
-       usar_regla_automatica = @usar_regla_automatica, iva = @iva,
+       usar_regla_automatica = @usar_regla_automatica, precio_inicio = @precio_inicio, descuento_inicio = @descuento_inicio, iva = @iva,
        stock_minimo = @stock_minimo, favorito = @favorito, es_pila = @es_pila, actualizado_en = datetime('now','localtime')
      WHERE id = @id`
   ).run({
@@ -246,6 +253,8 @@ function actualizar(id, datos) {
           ? Number(datos.precio_rendicion)
           : null
         : actual.precio_rendicion,
+    precio_inicio: datos.precio_inicio !== undefined ? precioInicioDe(datos.precio_inicio) : actual.precio_inicio,
+    descuento_inicio: datos.descuento_inicio !== undefined ? Number(datos.descuento_inicio) || 0 : actual.descuento_inicio,
     iva: datos.iva != null ? Number(datos.iva) : actual.iva,
     stock_minimo: datos.stock_minimo != null ? Number(datos.stock_minimo) : actual.stock_minimo,
     favorito: datos.favorito !== undefined ? (datos.favorito ? 1 : 0) : actual.favorito,
@@ -338,7 +347,18 @@ function calcularNuevoPrecioMasivo(p, { modo, aumentoCostoPct, margenPct, aument
     precio_debito = roundUpTo100(p.precio_debito * ratio);
     precio_efectivo = roundUpTo100(p.precio_efectivo * ratio);
   }
-  return { costo, precio_final, precio_debito, precio_efectivo };
+  // Si el costo se arma desde un precio de inicio, el precio de inicio
+  // acompaña al costo: sube el mismo % (aumento del proveedor) o se
+  // recalcula desde el costo nuevo, así costo = inicio − desc. + IVA sigue
+  // dando bien.
+  let precio_inicio = p.precio_inicio ?? null;
+  if (precio_inicio > 0 && costo !== p.costo) {
+    precio_inicio =
+      modo === 'costo'
+        ? Math.round(p.precio_inicio * (1 + aumentoCostoPct / 100) * 100) / 100
+        : precioInicioDesdeCosto(costo, p.descuento_inicio, p.iva) ?? p.precio_inicio;
+  }
+  return { costo, precio_final, precio_debito, precio_efectivo, precio_inicio };
 }
 
 function opcionesMasivo({ modo, aumento_costo, margen, aumento_final }) {
@@ -372,7 +392,7 @@ const aplicarActualizacionMasiva = db.transaction(({ proveedor_id, familia_id, .
   const productos = listarParaActualizacionMasiva({ proveedor_id, familia_id });
   const update = db.prepare(
     `UPDATE productos SET costo = @costo, precio_final = @precio_final, precio_debito = @precio_debito,
-       precio_efectivo = @precio_efectivo, actualizado_en = datetime('now','localtime')
+       precio_efectivo = @precio_efectivo, precio_inicio = @precio_inicio, actualizado_en = datetime('now','localtime')
      WHERE id = @id`
   );
   let actualizados = 0;

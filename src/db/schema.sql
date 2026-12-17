@@ -65,6 +65,11 @@ CREATE TABLE IF NOT EXISTS productos (
   precio_rendicion REAL,
   recargos_mano_obra TEXT,       -- solo familias con usa_mano_obra=1: % separados por coma, ej "11,21"
   usar_regla_automatica INTEGER NOT NULL DEFAULT 1,
+  -- Armado del costo desde el precio de lista del proveedor: costo =
+  -- precio_inicio − descuento_inicio % + iva %. precio_inicio NULL = no se
+  -- usa (el costo se carga directo).
+  precio_inicio REAL,
+  descuento_inicio REAL NOT NULL DEFAULT 0,
   iva REAL NOT NULL DEFAULT 21,
   stock_actual REAL NOT NULL DEFAULT 0,
   stock_minimo REAL NOT NULL DEFAULT 0,

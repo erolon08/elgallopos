@@ -76,6 +76,11 @@ function formatFechaAfip(aaaammdd) {
 function roundUpTo100(v) {
   return Math.ceil(Math.round(v * 100) / 10000) * 100;
 }
+// Costo armado desde el precio de inicio: − descuento, + IVA, redondeado al
+// peso (ver costoDesdePrecioInicio en pricing.service.js).
+function costoDesdePrecioInicio(precioInicio, descuentoPct, ivaPct) {
+  return Math.round(Math.round((Number(precioInicio) || 0) * (1 - (Number(descuentoPct) || 0) / 100) * (1 + (Number(ivaPct) || 0) / 100) * 100) / 100);
+}
 
 const ESTADO_LABEL = {
   correcto: { text: 'Correcto', cls: 's-ok' },
@@ -517,6 +522,8 @@ function toggleCamposPorFamilia() {
   document.getElementById('prodCamposNormales').style.display = esServicio ? 'none' : 'block';
   document.getElementById('prodCamposServicio').style.display = esServicio ? 'block' : 'none';
   document.getElementById('prodCostoField').style.display = esServicio ? 'none' : 'flex';
+  document.getElementById('prodPrecioInicioField').style.display = esServicio ? 'none' : 'flex';
+  document.getElementById('prodDescuentoInicioField').style.display = esServicio ? 'none' : 'flex';
   document.getElementById('prodMargenField').style.display = esServicio ? 'none' : 'flex';
   // Familias de precio único (ej. DUPLICADOS): un solo precio, sin la regla
   // de descuento débito/efectivo ni el checkbox que la activa/desactiva.
@@ -589,6 +596,41 @@ function cargarMargenDeFamilia() {
 // descuentos de la familia (recalcularPreview, si la regla automática está
 // prendida). Solo corre cuando se escribe: abrir un producto no le cambia
 // los precios que ya tiene.
+// Precio de inicio (lista del proveedor) − descuento + IVA = costo, y de
+// ahí sigue lo de siempre (precio final con la forma elegida, débito y
+// efectivo). Solo corre al escribir: abrir un producto no cambia nada.
+function calcularCostoDesdeInicio() {
+  const inicio = Number(document.getElementById('prodPrecioInicio').value) || 0;
+  if (inicio > 0) {
+    document.getElementById('prodCosto').value = costoDesdePrecioInicio(
+      inicio,
+      document.getElementById('prodDescuentoInicio').value,
+      document.getElementById('prodIva').value
+    );
+    calcularPreciosDesdeCosto();
+  }
+  actualizarDetalleCosto();
+}
+// Debajo del costo, la cuenta: "$10.000 − 23% = $7.700 + IVA 25% = $9.625".
+// Si el costo se escribió a mano y no coincide con el precio de inicio, avisa.
+function actualizarDetalleCosto() {
+  const cont = document.getElementById('prodCostoDetalle');
+  const inicio = Number(document.getElementById('prodPrecioInicio').value) || 0;
+  if (!(inicio > 0)) {
+    cont.textContent = '';
+    return;
+  }
+  const desc = Number(document.getElementById('prodDescuentoInicio').value) || 0;
+  const iva = Number(document.getElementById('prodIva').value) || 0;
+  const conDesc = Math.round(inicio * (1 - desc / 100) * 100) / 100;
+  const costo = costoDesdePrecioInicio(inicio, desc, iva);
+  const actual = Number(document.getElementById('prodCosto').value) || 0;
+  cont.textContent =
+    actual === costo
+      ? `$ ${money.format(inicio)} − ${desc}% = $ ${money.format(conDesc)} + IVA ${iva}% = $ ${money.format(costo)}`
+      : `Ojo: con el precio de inicio el costo daría $ ${money.format(costo)}`;
+}
+
 function calcularPreciosDesdeCosto() {
   const costo = Number(document.getElementById('prodCosto').value) || 0;
   const margen = Number(document.getElementById('prodMargen').value);
@@ -639,8 +681,11 @@ async function openProducto(id) {
     document.getElementById('prodFamiliaSel').value = p.familia_id;
     document.getElementById('prodProveedorSel').value = p.proveedor_id || '';
     document.getElementById('prodCosto').value = p.costo;
+    document.getElementById('prodPrecioInicio').value = p.precio_inicio ?? '';
+    document.getElementById('prodDescuentoInicio').value = p.precio_inicio ? p.descuento_inicio : '';
     document.getElementById('prodStockMinimo').value = p.stock_minimo;
     document.getElementById('prodIva').value = p.iva;
+    actualizarDetalleCosto();
     document.getElementById('prodPrecioRendicion').value = p.precio_rendicion ?? '';
     document.getElementById('prodPrecioFinal').value = p.precio_final;
     document.getElementById('prodUsaRegla').checked = !!p.usar_regla_automatica;
@@ -663,8 +708,11 @@ async function openProducto(id) {
     document.getElementById('prodFamiliaSel').selectedIndex = 0;
     document.getElementById('prodProveedorSel').value = '';
     document.getElementById('prodCosto').value = '';
+    document.getElementById('prodPrecioInicio').value = '';
+    document.getElementById('prodDescuentoInicio').value = '';
     document.getElementById('prodStockMinimo').value = '';
     document.getElementById('prodIva').value = 21;
+    actualizarDetalleCosto();
     document.getElementById('prodPrecioRendicion').value = '';
     document.getElementById('prodPrecioFinal').value = '';
     document.getElementById('prodUsaRegla').checked = true;
@@ -703,6 +751,8 @@ async function guardarProducto() {
     payload.recargos_mano_obra = document.getElementById('prodRecargos').value.trim() || null;
   } else {
     payload.costo = Number(document.getElementById('prodCosto').value) || 0;
+    payload.precio_inicio = Number(document.getElementById('prodPrecioInicio').value) || null;
+    payload.descuento_inicio = Number(document.getElementById('prodDescuentoInicio').value) || 0;
     payload.precio_final = Number(document.getElementById('prodPrecioFinal').value) || 0;
     payload.usar_regla_automatica = document.getElementById('prodUsaRegla').checked;
     payload.precio_debito = Number(document.getElementById('prodPrecioDebito').value) || 0;

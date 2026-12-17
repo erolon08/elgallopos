@@ -1415,13 +1415,15 @@
       <div class="field"><label>Proveedor</label>
         <select id="prodProveedorSel"><option value="">Sin proveedor</option><option value="__nuevo__">+ Nuevo proveedor...</option></select>
       </div>
-      <div class="field" id="prodCostoField"><label>Costo</label><input id="prodCosto" type="number" step="any" oninput="calcularPreciosDesdeCosto()"></div>
+      <div class="field" id="prodPrecioInicioField"><label>Precio de inicio (lista)</label><input id="prodPrecioInicio" type="number" step="any" placeholder="Opcional: arma el costo" oninput="calcularCostoDesdeInicio()" title="Precio de lista del proveedor. Costo = precio de inicio − descuento + IVA"></div>
+      <div class="field" id="prodDescuentoInicioField"><label>Descuento (%)</label><input id="prodDescuentoInicio" type="number" step="any" placeholder="Ej: 23" oninput="calcularCostoDesdeInicio()"></div>
+      <div class="field"><label>IVA (%)</label><input id="prodIva" type="number" step="any" value="21" oninput="calcularCostoDesdeInicio()" title="Si hay precio de inicio, se suma al precio con descuento para armar el costo"></div>
+      <div class="field" id="prodCostoField"><label>Costo</label><input id="prodCosto" type="number" step="any" oninput="calcularPreciosDesdeCosto(); actualizarDetalleCosto()"><div class="small" id="prodCostoDetalle"></div></div>
       <div class="field" id="prodMargenField"><label>Forma de calcular el precio</label>
         <select id="prodFormaCalculo" onchange="aplicarFormaCalculo('prodFormaCalculo', 'prodMargen'); calcularPreciosDesdeCosto()" title="Viene de la familia. Al escribir el costo (o cambiar esto), el precio final se calcula con esta forma, redondeado hacia arriba a $100"><option value="115">Con el 115% (costo × 2,15)</option><option value="90.5">Con el 90,5% (costo × 1,905)</option><option value="80">Con el 80% (costo × 1,8)</option><option value="otro">Otro margen…</option></select>
         <input id="prodMargen" type="number" step="any" oninput="calcularPreciosDesdeCosto()" placeholder="Margen sobre el costo, ej: 100" style="display:none">
       </div>
       <div class="field"><label>Stock mínimo</label><input id="prodStockMinimo" type="number" step="any"></div>
-      <div class="field"><label>IVA (%)</label><input id="prodIva" type="number" step="any" value="21"></div>
       <div class="field" id="prodRendicionField" style="display:none"><label>Precio de rendición (duplicados)</label><input id="prodPrecioRendicion" type="number" step="any"></div>
     </div>
 
