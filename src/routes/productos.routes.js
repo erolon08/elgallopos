@@ -88,6 +88,10 @@ function validarParametrosMasivo({ proveedor_id, familia_id, modo, aumento_costo
     }
     return null;
   }
+  if (modo === 'margen') {
+    if (!esNumero(margen) || Number(margen) <= -100) return 'Elegí la forma de calcular (el % sobre el costo)';
+    return null;
+  }
   if (!esNumero(aumento_costo)) return 'Falta el % de aumento de costo';
   if (!esNumero(margen)) return 'Falta el margen sobre el costo';
   return null;
@@ -98,7 +102,7 @@ function parametrosMasivo(fuente) {
   return {
     proveedor_id: proveedor_id ? Number(proveedor_id) : undefined,
     familia_id: familia_id ? Number(familia_id) : undefined,
-    modo: modo === 'final' ? 'final' : 'costo',
+    modo: modo === 'final' || modo === 'margen' ? modo : 'costo',
     aumento_costo,
     margen,
     aumento_final,

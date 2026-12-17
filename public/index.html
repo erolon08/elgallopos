@@ -1235,6 +1235,7 @@
     <div class="botonera-tabs" id="masPrecModoTabs" style="margin-top:12px">
       <button class="active" data-modo="costo" onclick="cambiarModoMasPrec('costo')">Subir el costo (y calcular el precio)</button>
       <button data-modo="final" onclick="cambiarModoMasPrec('final')">Subir el precio final</button>
+      <button data-modo="margen" onclick="cambiarModoMasPrec('margen')">Cambiar el % sobre el costo (sin aumento)</button>
     </div>
     <div id="masPrecCamposCosto">
       <div class="toolbar" style="margin-top:10px">
@@ -1259,6 +1260,18 @@
       </div>
       <div class="notice" style="margin-top:8px">
         Se sube el precio final que tiene hoy cada producto ese %, redondeado hacia arriba a $100 — sin mirar el costo. Si elegís una forma de calcular, el costo se recalcula a partir del precio nuevo (así se corrigen los costos mal cargados). Ej: precio final $2.000, aumento 10% → $2.200. Con el 115% → costo $2.200 ÷ 2,15 = $1.023. Con el 90,5% → costo $2.200 ÷ 1,905 = $1.155. Con el 80% → costo $2.200 ÷ 1,8 = $1.222.
+      </div>
+    </div>
+    <div id="masPrecCamposMargen" style="display:none">
+      <div class="toolbar" style="margin-top:10px">
+        <div class="field"><label>Nueva forma de calcular el precio</label>
+          <select id="masPrecFormaMargen" onchange="aplicarFormaCalculo('masPrecFormaMargen', 'masPrecMargenMargen')"><option value="115">Con el 115% (costo × 2,15)</option><option value="90.5">Con el 90,5% (costo × 1,905)</option><option value="80">Con el 80% (costo × 1,8)</option><option value="otro">Otro margen…</option></select>
+          <input id="masPrecMargenMargen" type="number" step="any" placeholder="Margen sobre el costo, ej: 100" style="display:none">
+        </div>
+      </div>
+      <div class="notice" style="margin-top:8px">
+        No se aplica ningún aumento y no se toca el costo: el precio final se vuelve a calcular desde el costo que ya tiene cada producto, con la forma elegida, redondeado hacia arriba a $100. Débito y efectivo salen de los descuentos de la familia, como siempre. Ej: costo $17.373 → con el 115% $37.400, con el 90,5% $33.100, con el 80% $31.300.<br>
+        Los productos que no tienen costo cargado no se tocan.
       </div>
     </div>
     <div class="toolbar" style="margin-top:12px">

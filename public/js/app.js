@@ -753,6 +753,7 @@ function cambiarModoMasPrec(modo) {
   document.querySelectorAll('#masPrecModoTabs button').forEach((b) => b.classList.toggle('active', b.dataset.modo === modo));
   document.getElementById('masPrecCamposCosto').style.display = modo === 'costo' ? 'block' : 'none';
   document.getElementById('masPrecCamposFinal').style.display = modo === 'final' ? 'block' : 'none';
+  document.getElementById('masPrecCamposMargen').style.display = modo === 'margen' ? 'block' : 'none';
   // Cambiar de modo invalida la vista previa que estaba armada.
   masPrecPreviewFilas = [];
   document.getElementById('masPrecPreviewWrap').style.display = 'none';
@@ -761,12 +762,14 @@ function cambiarModoMasPrec(modo) {
 function abrirActualizarPrecios() {
   document.getElementById('masPrecProveedor').value = '';
   document.getElementById('masPrecFamilia').value = '';
-  ['masPrecAumentoCosto', 'masPrecMargen', 'masPrecAumentoFinal', 'masPrecMargenFinal', 'masPrecFiltro'].forEach((id) => {
+  ['masPrecAumentoCosto', 'masPrecMargen', 'masPrecAumentoFinal', 'masPrecMargenFinal', 'masPrecMargenMargen', 'masPrecFiltro'].forEach((id) => {
     document.getElementById(id).value = '';
   });
   document.getElementById('masPrecMargen').value = 115;
+  document.getElementById('masPrecMargenMargen').value = 115;
   sincronizarFormaCalculo('masPrecFormaCosto', 'masPrecMargen');
   sincronizarFormaCalculo('masPrecFormaFinal', 'masPrecMargenFinal');
+  sincronizarFormaCalculo('masPrecFormaMargen', 'masPrecMargenMargen');
   cambiarModoMasPrec('costo');
   document.getElementById('actualizarPreciosModal').classList.add('open');
 }
@@ -797,6 +800,14 @@ function parametrosMasPrec() {
       return null;
     }
     return { ...p, aumento_final, margen };
+  }
+  if (masPrecModo === 'margen') {
+    const margen = document.getElementById('masPrecMargenMargen').value;
+    if (!esNumero(margen)) {
+      alert('Escribí el margen sobre el costo (o elegí 115% / 90,5% / 80%).');
+      return null;
+    }
+    return { ...p, margen };
   }
   const aumento_costo = document.getElementById('masPrecAumentoCosto').value;
   const margen = document.getElementById('masPrecMargen').value;
@@ -837,13 +848,19 @@ function renderMasPrecPreview() {
   tbody.innerHTML = filas.length
     ? filas
         .map(
-          (f) => `<tr><td>${f.codigo}</td><td>${f.descripcion}</td><td>$ ${money.format(f.costo_actual)}</td><td>$ ${money.format(f.costo_nuevo)}</td><td>$ ${money.format(f.precio_final_actual)}</td><td><b>$ ${money.format(f.precio_final_nuevo)}</b></td></tr>`
+          (f) =>
+            f.sin_costo
+              ? `<tr><td>${escapeHtml(f.codigo)}</td><td>${escapeHtml(f.descripcion)}</td><td colspan="2" class="small">Sin costo cargado</td><td>$ ${money.format(f.precio_final_actual)}</td><td class="small">no se toca</td></tr>`
+              : `<tr><td>${escapeHtml(f.codigo)}</td><td>${escapeHtml(f.descripcion)}</td><td>$ ${money.format(f.costo_actual)}</td><td>$ ${money.format(f.costo_nuevo)}</td><td>$ ${money.format(f.precio_final_actual)}</td><td><b>$ ${money.format(f.precio_final_nuevo)}</b></td></tr>`
         )
         .join('')
     : '<tr><td colspan="6">Ningún producto de la vista previa matchea ese filtro.</td></tr>';
+  const aActualizar = masPrecPreviewFilas.filter((f) => !f.sin_costo).length;
+  const sinCosto = masPrecPreviewFilas.length - aActualizar;
+  const notaSinCosto = sinCosto ? ` ${sinCosto} sin costo cargado no se tocan.` : '';
   document.getElementById('masPrecPreviewTotal').textContent = q
-    ? `Mostrando ${filas.length} de ${masPrecPreviewFilas.length} producto(s) (el filtro es solo para revisar: los ${masPrecPreviewFilas.length} se van a actualizar igual).`
-    : `${masPrecPreviewFilas.length} producto(s) van a actualizarse.`;
+    ? `Mostrando ${filas.length} de ${masPrecPreviewFilas.length} producto(s) (el filtro es solo para revisar: se actualizan los ${aActualizar} igual).${notaSinCosto}`
+    : `${aActualizar} producto(s) van a actualizarse.${notaSinCosto}`;
 }
 async function confirmarActualizarPrecios() {
   const parametros = parametrosMasPrec();

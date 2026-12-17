@@ -292,19 +292,28 @@ function listarParaActualizacionMasiva({ proveedor_id, familia_id }) {
   return db.prepare(sql).all(params);
 }
 
-// Dos modos:
+// Tres modos:
 //  - 'costo' (el de siempre): se sube el costo y el precio final sale del
 //    costo nuevo × el margen.
+//  - 'margen': no se sube nada ni se toca el costo; solo se cambia la forma
+//    de calcular (ej. pasar del 115% al 80%): el precio final se vuelve a
+//    calcular desde el costo que ya tiene cada producto.
 //  - 'final': se sube directamente el precio final actual (sirve cuando los
 //    costos cargados no son confiables). Si viene margen, el costo se
 //    recalcula hacia atrás desde el precio nuevo (precio ÷ (1 + margen)),
 //    así quedan corregidos; sin margen, el costo no se toca.
 // El precio final (lo que ve el cliente) siempre se redondea hacia arriba a
 // múltiplos de $100, mismo criterio que en todo el sistema.
+// En 'costo' y 'margen' el precio sale del costo: un producto sin costo
+// cargado no se toca (si no, quedaría a $0) — devuelve null.
 function calcularNuevoPrecioMasivo(p, { modo, aumentoCostoPct, margenPct, aumentoFinalPct }) {
   let costo;
   let precio_final;
-  if (modo === 'final') {
+  if (modo !== 'final' && !(Number(p.costo) > 0)) return null;
+  if (modo === 'margen') {
+    costo = p.costo;
+    precio_final = roundUpTo100(costo * (1 + margenPct / 100));
+  } else if (modo === 'final') {
     precio_final = roundUpTo100(p.precio_final * (1 + aumentoFinalPct / 100));
     costo = margenPct != null ? Math.round(precio_final / (1 + margenPct / 100)) : p.costo;
   } else {
@@ -334,7 +343,7 @@ function calcularNuevoPrecioMasivo(p, { modo, aumentoCostoPct, margenPct, aument
 
 function opcionesMasivo({ modo, aumento_costo, margen, aumento_final }) {
   return {
-    modo: modo === 'final' ? 'final' : 'costo',
+    modo: modo === 'final' || modo === 'margen' ? modo : 'costo',
     aumentoCostoPct: Number(aumento_costo) || 0,
     margenPct: margen === undefined || margen === null || margen === '' ? null : Number(margen),
     aumentoFinalPct: Number(aumento_final) || 0,
@@ -344,15 +353,16 @@ function opcionesMasivo({ modo, aumento_costo, margen, aumento_final }) {
 function previsualizarActualizacionMasiva({ proveedor_id, familia_id, ...parametros }) {
   const opciones = opcionesMasivo(parametros);
   return listarParaActualizacionMasiva({ proveedor_id, familia_id }).map((p) => {
-    const { costo, precio_final } = calcularNuevoPrecioMasivo(p, opciones);
+    const nuevo = calcularNuevoPrecioMasivo(p, opciones);
     return {
       id: p.id,
       codigo: p.codigo,
       descripcion: p.descripcion,
       costo_actual: p.costo,
-      costo_nuevo: costo,
+      costo_nuevo: nuevo ? nuevo.costo : p.costo,
       precio_final_actual: p.precio_final,
-      precio_final_nuevo: precio_final,
+      precio_final_nuevo: nuevo ? nuevo.precio_final : p.precio_final,
+      sin_costo: !nuevo,
     };
   });
 }
@@ -365,11 +375,14 @@ const aplicarActualizacionMasiva = db.transaction(({ proveedor_id, familia_id, .
        precio_efectivo = @precio_efectivo, actualizado_en = datetime('now','localtime')
      WHERE id = @id`
   );
+  let actualizados = 0;
   productos.forEach((p) => {
-    const { costo, precio_final, precio_debito, precio_efectivo } = calcularNuevoPrecioMasivo(p, opciones);
-    update.run({ id: p.id, costo, precio_final, precio_debito, precio_efectivo });
+    const nuevo = calcularNuevoPrecioMasivo(p, opciones);
+    if (!nuevo) return; // sin costo cargado: no se toca
+    update.run({ id: p.id, ...nuevo });
+    actualizados += 1;
   });
-  return productos.length;
+  return actualizados;
 });
 
 // Recibe el orden completo (array de ids) que el usuario armó a mano en la
