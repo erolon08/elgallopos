@@ -4,6 +4,7 @@ const XLSX = require('xlsx');
 const db = require('../db');
 const productosService = require('../services/productos.service');
 const importacionService = require('../services/importacion.service');
+const listaProveedorService = require('../services/lista-proveedor.service');
 
 const router = express.Router();
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 25 * 1024 * 1024 } });
@@ -143,6 +144,20 @@ router.put('/:id', (req, res) => {
     if (err.code === 'SQLITE_CONSTRAINT_UNIQUE') {
       return res.status(409).json({ error: 'Ya existe un producto con ese código' });
     }
+    res.status(400).json({ error: err.message });
+  }
+});
+
+// Lista de precios de un proveedor: "analizar" arma la vista previa sin
+// tocar nada; "aplicar" guarda (actualiza, crea y, si se pidió, desactiva
+// los que no vienen en la lista). Los dos reciben el mismo archivo y las
+// mismas opciones.
+router.post('/lista-proveedor/:accion(analizar|aplicar)', upload.single('archivo'), (req, res) => {
+  if (!req.file) return res.status(400).json({ error: 'No se recibió ningún archivo' });
+  try {
+    const resultado = listaProveedorService.procesar(req.file.buffer, req.body, { aplicar: req.params.accion === 'aplicar' });
+    res.json(resultado);
+  } catch (err) {
     res.status(400).json({ error: err.message });
   }
 });

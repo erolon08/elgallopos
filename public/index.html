@@ -311,6 +311,7 @@
               <input type="file" id="prodImportarInput" accept=".xlsx,.xls" style="display:none" onchange="importarExcel(event)">
               <button class="btn outline" onclick="document.getElementById('prodImportarProveedoresInput').click()" title="Planilla de 2 columnas: Código y Proveedor — solo actualiza el proveedor de los productos que ya existen">Importar proveedores</button>
               <input type="file" id="prodImportarProveedoresInput" accept=".xlsx,.xls" style="display:none" onchange="importarProveedoresExcel(event)">
+              <button class="btn outline" onclick="abrirListaProveedor()" title="Subir la planilla de precios de un proveedor: actualiza los productos que ya están y crea los que faltan">Importar lista de proveedor</button>
               <button class="btn outline" onclick="abrirActualizarPrecios()">Actualizar precios masivo</button>
               <button class="btn primary" onclick="openProducto()">+ Nuevo producto</button>
             </div>
@@ -1221,6 +1222,33 @@
       <button class="btn outline" onclick="closeFacturarVenta()">Cancelar</button>
     </div>
     <div class="small" style="margin-top:8px">"Cambiar precio o productos" abre la venta en la pantalla de Venta para modificarla. Al cobrarla como factura, la venta original se anula sola (vuelve el stock y se saca de la caja lo que se había cobrado).</div>
+  </div>
+</div>
+
+<div class="modal" id="listaProvModal">
+  <div class="modal-box" style="max-width:1040px">
+    <div class="section-title"><h3>Importar lista de precios de un proveedor</h3><button class="btn light" onclick="cerrarListaProveedor()">✕</button></div>
+    <div class="notice">Subí la planilla del proveedor tal como te la mandan. Los productos que ya están cargados (mismo código) se actualizan y los que no están se crean. <b>No se guarda nada hasta que apretás "Aplicar"</b>: primero ves la vista previa.</div>
+    <div class="toolbar" style="margin-top:10px">
+      <div class="field"><label>Planilla (.xlsx, .xls o .csv)</label><input type="file" id="lpArchivo" accept=".xlsx,.xls,.csv" onchange="lpArchivoElegido()"></div>
+      <div class="field"><label>Proveedor</label><select id="lpProveedor"></select></div>
+      <div class="field"><label>Familia para los productos nuevos</label><select id="lpFamilia"></select></div>
+    </div>
+    <div class="toolbar">
+      <div class="field"><label>Descuento del proveedor (%)</label><input id="lpDescuento" type="number" step="any" value="23" style="width:120px"></div>
+      <div class="field"><label>Sin descuento si la fila dice</label><input id="lpTextoNeto" value="precio neto"></div>
+      <div class="field"><label>IVA (%)</label><input id="lpIva" type="number" step="any" value="25" style="width:100px"></div>
+      <div class="field"><label>Forma de calcular el precio</label>
+        <select id="lpForma" onchange="aplicarFormaCalculo('lpForma', 'lpMargen')"><option value="115">Con el 115% (costo × 2,15)</option><option value="90.5">Con el 90,5% (costo × 1,905)</option><option value="80">Con el 80% (costo × 1,8)</option><option value="otro">Otro margen…</option></select>
+        <input id="lpMargen" type="number" step="any" value="80" placeholder="Margen sobre el costo, ej: 100" style="display:none">
+      </div>
+    </div>
+    <div class="small" style="margin:2px 0 8px">Precio de lista − descuento + IVA = costo; costo × la forma elegida = precio final (redondeado hacia arriba a $100); débito y efectivo con los descuentos de la familia. Las filas que dicen "precio neto" en cualquier celda van sin descuento.</div>
+    <label style="display:block"><input type="checkbox" id="lpCrearNuevos" checked> Crear los productos que no están cargados</label>
+    <label style="display:block"><input type="checkbox" id="lpActualizarDesc"> Actualizar también la descripción de los que ya existen (si no, queda la que tienen)</label>
+    <label style="display:block"><input type="checkbox" id="lpDesactivarFaltantes"> Desactivar los productos de este proveedor que no vienen en la lista</label>
+    <div class="toolbar" style="margin-top:10px"><button class="btn primary" id="lpBtnAnalizar" onclick="lpAnalizar()">Leer planilla y ver vista previa</button></div>
+    <div id="lpResultado"></div>
   </div>
 </div>
 

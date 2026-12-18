@@ -940,6 +940,236 @@ async function confirmarActualizarPrecios() {
 }
 
 // ============================================================
+// IMPORTAR LISTA DE PRECIOS DE UN PROVEEDOR
+// ============================================================
+// Variables propias (lp*): no se cruzan con las del masivo (masPrec*).
+// Las opciones (proveedor, descuento, texto, IVA, forma) se recuerdan en
+// esta PC para la próxima lista del mismo proveedor.
+const CLAVE_LISTA_PROV = 'gallo_lista_proveedor_opciones';
+let lpUltimo = null;
+let lpVistaEstado = 'cambios';
+
+function abrirListaProveedor() {
+  const opcProv = proveedoresCache.map((p) => `<option value="${p.id}">${escapeHtml(p.nombre)}</option>`).join('');
+  document.getElementById('lpProveedor').innerHTML = `<option value="">Elegí el proveedor…</option>${opcProv}`;
+  const familias = familiasCache.filter((f) => !f.usa_mano_obra && f.activo !== 0);
+  document.getElementById('lpFamilia').innerHTML =
+    '<option value="">La más usada en ese proveedor</option>' + familias.map((f) => `<option value="${f.id}">${escapeHtml(f.nombre)}</option>`).join('');
+  let guardadas = {};
+  try {
+    guardadas = JSON.parse(localStorage.getItem(CLAVE_LISTA_PROV) || '{}') || {};
+  } catch {
+    guardadas = {};
+  }
+  if (guardadas.proveedor_id && proveedoresCache.some((p) => String(p.id) === String(guardadas.proveedor_id))) {
+    document.getElementById('lpProveedor').value = guardadas.proveedor_id;
+  }
+  if (guardadas.descuento != null) document.getElementById('lpDescuento').value = guardadas.descuento;
+  if (guardadas.texto != null) document.getElementById('lpTextoNeto').value = guardadas.texto;
+  if (guardadas.iva != null) document.getElementById('lpIva').value = guardadas.iva;
+  document.getElementById('lpMargen').value = guardadas.margen != null ? guardadas.margen : 80;
+  sincronizarFormaCalculo('lpForma', 'lpMargen');
+  document.getElementById('lpArchivo').value = '';
+  document.getElementById('lpResultado').innerHTML = '';
+  lpUltimo = null;
+  document.getElementById('listaProvModal').classList.add('open');
+}
+function cerrarListaProveedor() {
+  document.getElementById('listaProvModal').classList.remove('open');
+}
+function lpArchivoElegido() {
+  lpUltimo = null; // archivo nuevo: se vuelven a detectar las columnas
+  document.getElementById('lpResultado').innerHTML = '';
+}
+
+function lpFormData() {
+  const archivo = document.getElementById('lpArchivo').files[0];
+  if (!archivo) {
+    alert('Elegí la planilla del proveedor.');
+    return null;
+  }
+  if (!document.getElementById('lpProveedor').value) {
+    alert('Elegí el proveedor de la lista.');
+    return null;
+  }
+  const margen = document.getElementById('lpMargen').value;
+  if (margen === '' || !Number.isFinite(Number(margen))) {
+    alert('Elegí la forma de calcular el precio.');
+    return null;
+  }
+  const fd = new FormData();
+  fd.append('archivo', archivo);
+  fd.append('proveedor_id', document.getElementById('lpProveedor').value);
+  fd.append('familia_id', document.getElementById('lpFamilia').value);
+  fd.append('descuento', document.getElementById('lpDescuento').value || '0');
+  fd.append('texto_sin_descuento', document.getElementById('lpTextoNeto').value.trim());
+  fd.append('iva', document.getElementById('lpIva').value || '0');
+  fd.append('margen', margen);
+  fd.append('crear_nuevos', document.getElementById('lpCrearNuevos').checked ? '1' : '0');
+  fd.append('actualizar_descripcion', document.getElementById('lpActualizarDesc').checked ? '1' : '0');
+  fd.append('desactivar_faltantes', document.getElementById('lpDesactivarFaltantes').checked ? '1' : '0');
+  // Columnas y hoja: las que se eligieron en la vista previa (si ya hubo una).
+  ['lpHoja', 'lpColCodigo', 'lpColDescripcion', 'lpColPrecio'].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el && lpUltimo) fd.append({ lpHoja: 'hoja', lpColCodigo: 'col_codigo', lpColDescripcion: 'col_descripcion', lpColPrecio: 'col_precio' }[id], el.value);
+  });
+  return fd;
+}
+
+async function lpAnalizar() {
+  const fd = lpFormData();
+  if (!fd) return;
+  const boton = document.getElementById('lpBtnAnalizar');
+  boton.disabled = true;
+  boton.textContent = 'Leyendo planilla…';
+  try {
+    const res = await fetch('/api/productos/lista-proveedor/analizar', { method: 'POST', body: fd });
+    const data = await res.json();
+    if (!res.ok) {
+      alert('Error: ' + data.error);
+      return;
+    }
+    lpUltimo = data;
+    lpVistaEstado = 'cambios';
+    renderListaProveedor();
+  } catch (err) {
+    alert('No se pudo leer la planilla: ' + err.message);
+  } finally {
+    boton.disabled = false;
+    boton.textContent = 'Leer planilla y ver vista previa';
+  }
+}
+
+const LP_ESTADOS = {
+  actualiza: 'Se actualiza',
+  nuevo: 'Nuevo: se crea',
+  nuevo_omitido: 'Nuevo: no se crea',
+  igual: 'Sin cambios',
+  otro_proveedor: 'Otro proveedor: no se toca',
+  omitido: 'No se toca',
+  repetido: 'Repetido: no se toca',
+  error: 'Error',
+};
+
+function renderListaProveedor() {
+  const r = lpUltimo;
+  if (!r) return;
+  const s = r.resumen;
+  const opcCol = (sel) => r.encabezados.map((t, i) => `<option value="${i}" ${i === sel ? 'selected' : ''}>${escapeHtml(t)}</option>`).join('');
+  const hojas = r.hojas.length > 1
+    ? `<div class="field"><label>Hoja</label><select id="lpHoja" onchange="lpAnalizar()">${r.hojas.map((h) => `<option ${h === r.hoja ? 'selected' : ''}>${escapeHtml(h)}</option>`).join('')}</select></div>`
+    : `<input type="hidden" id="lpHoja" value="${escapeHtml(r.hoja)}">`;
+  const filtro = (document.getElementById('lpFiltro') || {}).value || '';
+  const q = filtro.trim().toLowerCase();
+  const enVista = r.filas.filter((f) => {
+    if (lpVistaEstado === 'cambios' && !['actualiza', 'nuevo'].includes(f.estado)) return false;
+    if (lpVistaEstado !== 'cambios' && lpVistaEstado !== 'todas' && f.estado !== lpVistaEstado) return false;
+    return !q || f.codigo.toLowerCase().includes(q) || (f.descripcion || '').toLowerCase().includes(q);
+  });
+  const MAX = 300;
+  const precio = (f, campo) => (f.estado === 'actualiza' ? masPrecCelda(f[campo + '_actual'], f[campo], true) : f[campo] != null ? `$ ${money.format(f[campo])}` : '');
+  const filasHtml = enVista
+    .slice(0, MAX)
+    .map(
+      (f) => `<tr>
+        <td class="small">${f.fila}</td><td>${escapeHtml(f.codigo)}</td>
+        <td>${escapeHtml(f.descripcion)}${f.estado === 'actualiza' && f.descripcion_actual && f.descripcion_actual !== f.descripcion ? `<br><span class="small" style="color:var(--muted)">en el sistema: ${escapeHtml(f.descripcion_actual)}</span>` : ''}</td>
+        <td>${f.precio_lista != null ? '$ ' + money.format(f.precio_lista) : ''}</td>
+        <td>${f.estado === 'error' || f.estado === 'repetido' ? '' : f.neto ? '<b>neto</b>' : `${f.descuento}%`}</td>
+        <td>${precio(f, 'costo')}</td><td>${precio(f, 'precio_final')}</td><td>${precio(f, 'precio_debito')}</td><td>${precio(f, 'precio_efectivo')}</td>
+        <td>${LP_ESTADOS[f.estado] || f.estado}${f.reactiva ? ' (se reactiva)' : ''}${f.motivo ? `<br><span class="small" style="color:var(--muted)">${escapeHtml(f.motivo)}</span>` : ''}</td>
+      </tr>`
+    )
+    .join('');
+  const chip = (estado, texto, n) =>
+    n || estado === 'cambios' || estado === 'todas'
+      ? `<button class="btn ${lpVistaEstado === estado ? 'primary' : 'light'}" onclick="lpVistaEstado='${estado}';renderListaProveedor()">${texto}${n != null ? ` (${n})` : ''}</button>`
+      : '';
+  const familiaNuevos = familiasCache.find((f) => f.id === r.familia_nuevos_id);
+  const faltantesHtml = r.faltantes.length
+    ? `<details style="margin-top:10px"><summary><b>${r.faltantes.length} producto(s) de ${escapeHtml(r.proveedor)} que están en el sistema y no vienen en la lista</b> ${document.getElementById('lpDesactivarFaltantes').checked ? '— se van a <b>desactivar</b>' : '— no se tocan'}</summary>
+        <div class="table-wrap" style="max-height:200px;margin-top:6px"><table><thead><tr><th>Código</th><th>Descripción</th><th>Precio final</th></tr></thead><tbody>
+        ${r.faltantes.slice(0, 500).map((p) => `<tr><td>${escapeHtml(p.codigo)}</td><td>${escapeHtml(p.descripcion)}</td><td>$ ${money.format(p.precio_final)}</td></tr>`).join('')}
+        </tbody></table></div></details>`
+    : '';
+  document.getElementById('lpResultado').innerHTML = `
+    <hr style="margin:14px 0;border:0;border-top:1px solid var(--line)">
+    <div class="toolbar">
+      ${hojas}
+      <div class="field"><label>Columna del código</label><select id="lpColCodigo" onchange="lpAnalizar()">${opcCol(r.columnas.codigo)}</select></div>
+      <div class="field"><label>Columna de la descripción</label><select id="lpColDescripcion" onchange="lpAnalizar()">${opcCol(r.columnas.descripcion)}</select></div>
+      <div class="field"><label>Columna del precio de lista</label><select id="lpColPrecio" onchange="lpAnalizar()">${opcCol(r.columnas.precio)}</select></div>
+    </div>
+    <div class="small">${r.filaEncabezado ? `Encabezados en la fila ${r.filaEncabezado} de la hoja "${escapeHtml(r.hoja)}".` : 'No se encontraron encabezados: revisá que las columnas elegidas sean las correctas.'} Si alguna columna está mal, elegí la correcta y la vista previa se recalcula.</div>
+    <p style="margin:10px 0 6px"><b>${s.filas}</b> productos en la planilla de <b>${escapeHtml(r.proveedor)}</b>:
+      <b>${s.actualiza}</b> se actualizan${s.reactiva ? ` (${s.reactiva} estaban desactivados y se reactivan)` : ''},
+      <b>${s.nuevo}</b> nuevo(s) se crean${s.nuevo && familiaNuevos ? ` en la familia ${escapeHtml(familiaNuevos.nombre)}` : ''},
+      <b>${s.igual}</b> sin cambios${s.otro_proveedor ? `, <b>${s.otro_proveedor}</b> con el código cargado en otro proveedor (no se tocan)` : ''}${s.nuevo_omitido ? `, ${s.nuevo_omitido} nuevos que no se crean` : ''}${s.repetido ? `, ${s.repetido} repetidos` : ''}${s.omitido ? `, ${s.omitido} servicios (no se tocan)` : ''}${s.error ? `, <b>${s.error}</b> con error` : ''}.
+      <b>${s.netos}</b> van como "neto" (sin descuento).</p>
+    ${s.del_proveedor > 0 && s.nuevo > s.actualiza + s.igual
+      ? `<div class="notice" style="margin:8px 0;border-left-color:var(--red);background:color-mix(in srgb, var(--red) 10%, var(--card))"><b>Ojo antes de aplicar:</b> ya tenés ${s.del_proveedor} producto(s) de ${escapeHtml(r.proveedor)} cargados, pero la mayoría de la planilla aparece como <b>nueva</b>. Puede ser que los códigos estén escritos distinto en el sistema que en la planilla (por ejemplo, con letras o ceros adelante), o que la columna del código no sea la correcta. Si aplicás así, se van a crear productos repetidos. Revisá la columna del código y algunos productos antes de seguir.</div>`
+      : ''}
+    <div class="toolbar" style="gap:6px">
+      ${chip('cambios', 'Lo que cambia', s.actualiza + s.nuevo)}
+      ${chip('actualiza', 'Se actualizan', s.actualiza)}
+      ${chip('nuevo', 'Nuevos', s.nuevo)}
+      ${chip('igual', 'Sin cambios', s.igual)}
+      ${chip('otro_proveedor', 'Otro proveedor', s.otro_proveedor)}
+      ${chip('error', 'Con error', s.error)}
+      ${chip('repetido', 'Repetidos', s.repetido)}
+      ${chip('todas', 'Todas')}
+      <div class="field" style="min-width:220px"><input id="lpFiltro" placeholder="Buscar código o descripción…" value="${escapeHtml(filtro)}" oninput="renderListaProveedor(); this.focus(); this.setSelectionRange(this.value.length, this.value.length)"></div>
+    </div>
+    <div class="table-wrap" style="max-height:340px;margin-top:6px"><table>
+      <thead><tr><th>Fila</th><th>Código</th><th>Descripción</th><th>Lista</th><th>Desc.</th><th>Costo</th><th>Precio final</th><th>Débito / Transf.</th><th>Efectivo</th><th>Qué pasa</th></tr></thead>
+      <tbody>${filasHtml || '<tr><td colspan="10" class="small">Nada para mostrar con este filtro.</td></tr>'}</tbody>
+    </table></div>
+    <div class="small" style="margin-top:4px">${enVista.length > MAX ? `Mostrando ${MAX} de ${enVista.length}: usá el buscador para ver otros.` : `${enVista.length} fila(s).`}</div>
+    ${faltantesHtml}
+    <div class="toolbar" style="margin-top:12px">
+      <button class="btn primary" onclick="lpAplicar()">Aplicar: actualizar ${s.actualiza} y crear ${s.nuevo}</button>
+      <button class="btn outline" onclick="cerrarListaProveedor()">Cancelar</button>
+    </div>`;
+}
+
+async function lpAplicar() {
+  if (!lpUltimo) return;
+  const s = lpUltimo.resumen;
+  const desactiva = document.getElementById('lpDesactivarFaltantes').checked ? s.faltantes : 0;
+  const texto =
+    `Se van a actualizar ${s.actualiza} producto(s) y crear ${s.nuevo} nuevo(s)` +
+    (desactiva ? `, y desactivar ${desactiva} que no vienen en la lista` : '') +
+    '.\n\nNo se puede deshacer con un clic. ¿Aplicar?';
+  if (!confirm(texto)) return;
+  const fd = lpFormData();
+  if (!fd) return;
+  const res = await fetch('/api/productos/lista-proveedor/aplicar', { method: 'POST', body: fd });
+  const data = await res.json();
+  if (!res.ok) {
+    alert('Error: ' + data.error);
+    return;
+  }
+  try {
+    localStorage.setItem(
+      CLAVE_LISTA_PROV,
+      JSON.stringify({
+        proveedor_id: document.getElementById('lpProveedor').value,
+        descuento: document.getElementById('lpDescuento').value,
+        texto: document.getElementById('lpTextoNeto').value,
+        iva: document.getElementById('lpIva').value,
+        margen: document.getElementById('lpMargen').value,
+      })
+    );
+  } catch {
+    // no se pudo recordar: la próxima vez se cargan a mano
+  }
+  const a = data.aplicado;
+  alert(`Listo: se actualizaron ${a.actualizados} producto(s) y se crearon ${a.creados}.${a.desactivados ? ` Se desactivaron ${a.desactivados}.` : ''}`);
+  cerrarListaProveedor();
+  cargarProductos();
+}
+
+// ============================================================
 // FAMILIAS
 // ============================================================
 let familiaEditId = null;
