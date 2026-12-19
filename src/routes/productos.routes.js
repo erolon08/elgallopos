@@ -162,6 +162,19 @@ router.post('/lista-proveedor/:accion(analizar|aplicar)', upload.single('archivo
   }
 });
 
+// Deshacer el último cambio de precios en tanda (lista de proveedor o masivo).
+const preciosLotesService = require('../services/precios-lotes.service');
+router.get('/precios-lotes/ultimo', (req, res) => {
+  res.json(preciosLotesService.ultimo());
+});
+router.post('/precios-lotes/:id/deshacer', (req, res) => {
+  try {
+    res.json(preciosLotesService.deshacer(Number(req.params.id)));
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
 router.post('/importar', upload.single('archivo'), (req, res) => {
   if (!req.file) return res.status(400).json({ error: 'No se recibió ningún archivo' });
 

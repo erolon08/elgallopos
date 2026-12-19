@@ -329,7 +329,60 @@ document.getElementById('stockSoloBajoMinimo').addEventListener('change', cargar
 // ============================================================
 let productoEditId = null;
 
+// Aviso con "↩️ Deshacer" del último cambio de precios en tanda (lista de
+// proveedor o Actualizar precios masivo), mientras se pueda deshacer.
+async function cargarUltimoLotePrecios() {
+  const cont = document.getElementById('prodDeshacerAviso');
+  if (!cont) return;
+  let lote = null;
+  try {
+    lote = await (await fetch('/api/productos/precios-lotes/ultimo')).json();
+  } catch {
+    lote = null;
+  }
+  if (!lote || session.rol === 'VENTA') {
+    cont.innerHTML = '';
+    return;
+  }
+  const cuando = new Date(lote.creado_en.replace(' ', 'T')).toLocaleString('es-AR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  cont.innerHTML = `
+    <div class="notice" style="margin:10px 0;display:flex;flex-wrap:wrap;align-items:center;gap:10px">
+      <span>Último cambio de precios en tanda (${cuando}): <b>${escapeHtml(lote.descripcion)}</b>. Si salió mal, lo podés volver atrás.</span>
+      <button class="btn light" onclick="deshacerUltimoLotePrecios(${lote.id})">↩️ Deshacer</button>
+    </div>`;
+}
+async function deshacerUltimoLotePrecios(id) {
+  const lote = await (await fetch('/api/productos/precios-lotes/ultimo')).json();
+  if (!lote || lote.id !== id) {
+    alert('Ese cambio ya no se puede deshacer.');
+    cargarProductos();
+    return;
+  }
+  const partes = [];
+  if (lote.actualizados) partes.push(`${lote.actualizados} producto(s) vuelven a los precios que tenían antes`);
+  if (lote.creados) partes.push(`${lote.creados} producto(s) que se crearon se borran (o se desactivan, si ya se usaron en alguna venta o compra)`);
+  if (lote.desactivados) partes.push(`${lote.desactivados} producto(s) que se desactivaron vuelven a estar activos`);
+  const texto =
+    `Deshacer "${lote.descripcion}":\n\n- ${partes.join('\n- ')}\n\n` +
+    'Si después cambiaste a mano alguno de esos productos, también vuelve a como estaba antes. ¿Deshacer?';
+  if (!confirm(texto)) return;
+  const res = await fetch(`/api/productos/precios-lotes/${id}/deshacer`, { method: 'POST' });
+  const data = await res.json();
+  if (!res.ok) {
+    alert('Error: ' + data.error);
+    return;
+  }
+  alert(
+    `Listo, se deshizo. ${data.restaurados} producto(s) volvieron a como estaban` +
+      (data.borrados ? `, se borraron ${data.borrados} que se habían creado` : '') +
+      (data.desactivados ? `, se desactivaron ${data.desactivados} creados que ya se habían usado` : '') +
+      '.'
+  );
+  cargarProductos();
+}
+
 async function cargarProductos() {
+  cargarUltimoLotePrecios();
   const q = document.getElementById('prodSearch').value.trim();
   const familia_id = document.getElementById('prodFamilia').value;
   const proveedor_id = document.getElementById('prodProveedor').value;
@@ -925,7 +978,7 @@ function renderMasPrecPreview() {
 async function confirmarActualizarPrecios() {
   const parametros = parametrosMasPrec();
   if (!parametros) return;
-  if (!confirm('¿Confirmás aplicar este cambio de precios? No se puede deshacer con un clic.')) return;
+  if (!confirm('¿Confirmás aplicar este cambio de precios? Si sale mal, lo podés volver atrás con el botón "↩️ Deshacer" en Productos.')) return;
 
   const res = await fetch('/api/productos/actualizar-precios', {
     method: 'POST',
@@ -934,7 +987,7 @@ async function confirmarActualizarPrecios() {
   });
   const data = await res.json();
   if (!res.ok) return alert('Error: ' + data.error);
-  alert(`Listo, se actualizaron ${data.actualizados} producto(s).`);
+  alert(`Listo, se actualizaron ${data.actualizados} producto(s).\n\nSi algo salió mal, en Productos tenés el botón "↩️ Deshacer".`);
   closeActualizarPrecios();
   cargarProductos();
 }
@@ -1139,7 +1192,7 @@ async function lpAplicar() {
   const texto =
     `Se van a actualizar ${s.actualiza} producto(s) y crear ${s.nuevo} nuevo(s)` +
     (desactiva ? `, y desactivar ${desactiva} que no vienen en la lista` : '') +
-    '.\n\nNo se puede deshacer con un clic. ¿Aplicar?';
+    '.\n\nSi sale mal, lo podés volver atrás con el botón "↩️ Deshacer" en Productos. ¿Aplicar?';
   if (!confirm(texto)) return;
   const fd = lpFormData();
   if (!fd) return;
@@ -1164,7 +1217,7 @@ async function lpAplicar() {
     // no se pudo recordar: la próxima vez se cargan a mano
   }
   const a = data.aplicado;
-  alert(`Listo: se actualizaron ${a.actualizados} producto(s) y se crearon ${a.creados}.${a.desactivados ? ` Se desactivaron ${a.desactivados}.` : ''}`);
+  alert(`Listo: se actualizaron ${a.actualizados} producto(s) y se crearon ${a.creados}.${a.desactivados ? ` Se desactivaron ${a.desactivados}.` : ''}\n\nSi algo salió mal, en Productos tenés el botón "↩️ Deshacer".`);
   cerrarListaProveedor();
   cargarProductos();
 }

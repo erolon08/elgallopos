@@ -682,3 +682,24 @@ CREATE TABLE IF NOT EXISTS whatsapp_mensajes (
   creado_en TEXT NOT NULL DEFAULT (datetime('now','localtime'))
 );
 CREATE INDEX IF NOT EXISTS idx_whatsapp_mensajes_telefono ON whatsapp_mensajes(telefono, id);
+
+-- ============================================================
+-- DESHACER CAMBIOS DE PRECIOS EN TANDA (lista de proveedor, precios masivo)
+-- Un lote por cada vez que se aplica; el detalle guarda cómo estaba cada
+-- producto antes (JSON), o que el lote lo creó. Ver precios-lotes.service.js.
+-- ============================================================
+CREATE TABLE IF NOT EXISTS precios_lotes (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  tipo TEXT NOT NULL,              -- 'lista_proveedor' | 'masivo'
+  descripcion TEXT NOT NULL,
+  creado_en TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+  deshecho_en TEXT                 -- cuándo se deshizo ('vencido' = ya no se puede)
+);
+CREATE TABLE IF NOT EXISTS precios_lotes_detalle (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  lote_id INTEGER NOT NULL REFERENCES precios_lotes(id),
+  producto_id INTEGER NOT NULL,    -- sin FK: deshacer puede borrar el producto creado
+  accion TEXT NOT NULL,            -- 'actualizado' | 'creado' | 'desactivado'
+  antes TEXT                       -- JSON con los campos anteriores (NULL si se creó)
+);
+CREATE INDEX IF NOT EXISTS idx_precios_lotes_detalle_lote ON precios_lotes_detalle(lote_id);

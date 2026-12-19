@@ -1,5 +1,6 @@
 const db = require('../db');
 const { calcularPrecios, parsearRecargos, roundUpTo100, precioInicioDesdeCosto } = require('./pricing.service');
+const lotes = require('./precios-lotes.service');
 
 // Precio de inicio: vacío o 0 = no se usa (NULL).
 const precioInicioDe = (v) => (v != null && v !== '' && Number(v) > 0 ? Number(v) : null);
@@ -400,13 +401,26 @@ const aplicarActualizacionMasiva = db.transaction(({ proveedor_id, familia_id, .
        precio_efectivo = @precio_efectivo, precio_inicio = @precio_inicio, actualizado_en = datetime('now','localtime')
      WHERE id = @id`
   );
+  // Se guarda cómo estaba cada producto, para poder deshacer.
+  const loteId = lotes.crearLote('masivo', 'Actualizar precios masivo');
+  const productoActual = db.prepare('SELECT * FROM productos WHERE id = ?');
   let actualizados = 0;
   productos.forEach((p) => {
     const nuevo = calcularNuevoPrecioMasivo(p, opciones);
     if (!nuevo) return; // sin costo cargado: no se toca
+    lotes.registrar(loteId, p.id, 'actualizado', productoActual.get(p.id));
     update.run({ id: p.id, ...nuevo });
     actualizados += 1;
   });
+  const filtro = [
+    familia_id && (db.prepare('SELECT nombre FROM familias WHERE id = ?').get(familia_id) || {}).nombre,
+    proveedor_id && (db.prepare('SELECT nombre FROM proveedores WHERE id = ?').get(proveedor_id) || {}).nombre,
+  ]
+    .filter(Boolean)
+    .join(' / ');
+  const que = { costo: 'subir el costo', final: 'subir el precio final', margen: 'cambiar el % sobre el costo' }[opciones.modo];
+  lotes.cambiarDescripcion(loteId, `Precios masivo (${que}${filtro ? ', ' + filtro : ''}): ${actualizados} actualizados`);
+  lotes.podar();
   return actualizados;
 });
 

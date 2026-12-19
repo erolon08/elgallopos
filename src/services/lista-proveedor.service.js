@@ -15,6 +15,7 @@
 const XLSX = require('xlsx');
 const db = require('../db');
 const { roundUpTo100, calcularPrecios, costoDesdePrecioInicio } = require('./pricing.service');
+const lotes = require('./precios-lotes.service');
 
 const normalizar = (s) =>
   String(s ?? '')
@@ -264,7 +265,11 @@ function procesar(buffer, opciones = {}, { aplicar = false } = {}) {
     );
     const desactivar = db.prepare('UPDATE productos SET activo = 0 WHERE id = ?');
     aplicado = { actualizados: 0, creados: 0, desactivados: 0 };
+    const productoActual = db.prepare('SELECT * FROM productos WHERE id = ?');
     db.transaction(() => {
+      // Se guarda cómo estaba cada producto, para poder deshacer.
+      const loteId = lotes.crearLote('lista_proveedor', `Lista de ${proveedor.nombre}`);
+      aplicado.lote_id = loteId;
       filas.forEach((f) => {
         const comun = {
           costo: f.costo,
@@ -277,17 +282,27 @@ function procesar(buffer, opciones = {}, { aplicar = false } = {}) {
           proveedor_id,
         };
         if (f.estado === 'actualiza') {
+          lotes.registrar(loteId, f.id, 'actualizado', productoActual.get(f.id));
           update.run({ ...comun, id: f.id, descripcion: actualizarDescripcion && f.descripcion ? f.descripcion : f.descripcion_actual });
           aplicado.actualizados += 1;
         } else if (f.estado === 'nuevo') {
-          insert.run({ ...comun, codigo: f.codigo, descripcion: f.descripcion || f.codigo, familia_id: familiaNuevos.id });
+          const id = insert.run({ ...comun, codigo: f.codigo, descripcion: f.descripcion || f.codigo, familia_id: familiaNuevos.id }).lastInsertRowid;
+          lotes.registrar(loteId, id, 'creado', null);
           aplicado.creados += 1;
         }
       });
       if (desactivarFaltantes) {
-        faltantes.forEach((p) => desactivar.run(p.id));
+        faltantes.forEach((p) => {
+          lotes.registrar(loteId, p.id, 'desactivado', productoActual.get(p.id));
+          desactivar.run(p.id);
+        });
         aplicado.desactivados = faltantes.length;
       }
+      lotes.cambiarDescripcion(
+        loteId,
+        `Lista de ${proveedor.nombre}: ${aplicado.actualizados} actualizados, ${aplicado.creados} creados${aplicado.desactivados ? `, ${aplicado.desactivados} desactivados` : ''}`
+      );
+      lotes.podar();
     })();
   }
 
