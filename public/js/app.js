@@ -1174,6 +1174,7 @@ function lpFormData() {
   fd.append('crear_nuevos', document.getElementById('lpCrearNuevos').checked ? '1' : '0');
   fd.append('actualizar_descripcion', document.getElementById('lpActualizarDesc').checked ? '1' : '0');
   fd.append('desactivar_faltantes', document.getElementById('lpDesactivarFaltantes').checked ? '1' : '0');
+  fd.append('pasar_otro_proveedor', document.getElementById('lpPasarOtroProveedor').checked ? '1' : '0');
   // Columnas y hoja: las que se eligieron en la vista previa (si ya hubo una).
   ['lpHoja', 'lpColCodigo', 'lpColDescripcion', 'lpColPrecio'].forEach((id) => {
     const el = document.getElementById(id);
@@ -1229,7 +1230,8 @@ function renderListaProveedor() {
   const q = filtro.trim().toLowerCase();
   const enVista = r.filas.filter((f) => {
     if (lpVistaEstado === 'cambios' && !['actualiza', 'nuevo'].includes(f.estado)) return false;
-    if (lpVistaEstado !== 'cambios' && lpVistaEstado !== 'todas' && f.estado !== lpVistaEstado) return false;
+    if (lpVistaEstado === 'cambia_proveedor' && !(f.proveedor_anterior && f.estado === 'actualiza')) return false;
+    if (!['cambios', 'todas', 'cambia_proveedor'].includes(lpVistaEstado) && f.estado !== lpVistaEstado) return false;
     return !q || f.codigo.toLowerCase().includes(q) || (f.descripcion || '').toLowerCase().includes(q);
   });
   const MAX = 300;
@@ -1243,7 +1245,7 @@ function renderListaProveedor() {
         <td>${f.precio_lista != null ? '$ ' + money.format(f.precio_lista) : ''}</td>
         <td>${f.estado === 'error' || f.estado === 'repetido' ? '' : f.neto ? '<b>neto</b>' : `${f.descuento}%`}</td>
         <td>${precio(f, 'costo')}</td><td>${precio(f, 'precio_final')}</td><td>${precio(f, 'precio_debito')}</td><td>${precio(f, 'precio_efectivo')}</td>
-        <td>${LP_ESTADOS[f.estado] || f.estado}${f.reactiva ? ' (se reactiva)' : ''}${f.motivo ? `<br><span class="small" style="color:var(--muted)">${escapeHtml(f.motivo)}</span>` : ''}</td>
+        <td>${LP_ESTADOS[f.estado] || f.estado}${f.reactiva ? ' (se reactiva)' : ''}${f.proveedor_anterior && f.estado === 'actualiza' ? `<br><span class="small">pasa de ${escapeHtml(f.proveedor_anterior)} a ${escapeHtml(r.proveedor)}</span>` : ''}${f.motivo ? `<br><span class="small" style="color:var(--muted)">${escapeHtml(f.motivo)}</span>` : ''}</td>
       </tr>`
     )
     .join('');
@@ -1268,9 +1270,9 @@ function renderListaProveedor() {
     </div>
     <div class="small">${r.filaEncabezado ? `Encabezados en la fila ${r.filaEncabezado} de la hoja "${escapeHtml(r.hoja)}".` : 'No se encontraron encabezados: revisá que las columnas elegidas sean las correctas.'} Si alguna columna está mal, elegí la correcta y la vista previa se recalcula.</div>
     <p style="margin:10px 0 6px"><b>${s.filas}</b> productos en la planilla de <b>${escapeHtml(r.proveedor)}</b>:
-      <b>${s.actualiza}</b> se actualizan${s.reactiva ? ` (${s.reactiva} estaban desactivados y se reactivan)` : ''},
+      <b>${s.actualiza}</b> se actualizan${s.reactiva ? ` (${s.reactiva} estaban desactivados y se reactivan)` : ''}${s.cambia_proveedor ? ` (${s.cambia_proveedor} estaban con otro proveedor y pasan a ${escapeHtml(r.proveedor)})` : ''},
       <b>${s.nuevo}</b> nuevo(s) se crean${s.nuevo && familiaNuevos ? ` en la familia ${escapeHtml(familiaNuevos.nombre)}` : ''},
-      <b>${s.igual}</b> sin cambios${s.otro_proveedor ? `, <b>${s.otro_proveedor}</b> con el código cargado en otro proveedor (no se tocan)` : ''}${s.nuevo_omitido ? `, ${s.nuevo_omitido} nuevos que no se crean` : ''}${s.repetido ? `, ${s.repetido} repetidos` : ''}${s.omitido ? `, ${s.omitido} servicios (no se tocan)` : ''}${s.error ? `, <b>${s.error}</b> con error` : ''}.
+      <b>${s.igual}</b> sin cambios${s.otro_proveedor ? `, <b>${s.otro_proveedor}</b> con el código cargado en otro proveedor (no se tocan — <label style="white-space:nowrap"><input type="checkbox" onchange="document.getElementById('lpPasarOtroProveedor').checked = this.checked; lpAnalizar()"> pasarlos a ${escapeHtml(r.proveedor)} y actualizarlos</label>)` : ''}${s.nuevo_omitido ? `, ${s.nuevo_omitido} nuevos que no se crean` : ''}${s.repetido ? `, ${s.repetido} repetidos` : ''}${s.omitido ? `, ${s.omitido} servicios (no se tocan)` : ''}${s.error ? `, <b>${s.error}</b> con error` : ''}.
       <b>${s.netos}</b> van como "neto" (sin descuento).</p>
     ${s.del_proveedor > 0 && s.nuevo > s.actualiza + s.igual
       ? `<div class="notice" style="margin:8px 0;border-left-color:var(--red);background:color-mix(in srgb, var(--red) 10%, var(--card))"><b>Ojo antes de aplicar:</b> ya tenés ${s.del_proveedor} producto(s) de ${escapeHtml(r.proveedor)} cargados, pero la mayoría de la planilla aparece como <b>nueva</b>. Puede ser que los códigos estén escritos distinto en el sistema que en la planilla (por ejemplo, con letras o ceros adelante), o que la columna del código no sea la correcta. Si aplicás así, se van a crear productos repetidos. Revisá la columna del código y algunos productos antes de seguir.</div>`
@@ -1280,6 +1282,7 @@ function renderListaProveedor() {
       ${chip('actualiza', 'Se actualizan', s.actualiza)}
       ${chip('nuevo', 'Nuevos', s.nuevo)}
       ${chip('igual', 'Sin cambios', s.igual)}
+      ${chip('cambia_proveedor', 'Cambian de proveedor', s.cambia_proveedor)}
       ${chip('otro_proveedor', 'Otro proveedor', s.otro_proveedor)}
       ${chip('error', 'Con error', s.error)}
       ${chip('repetido', 'Repetidos', s.repetido)}
@@ -1303,7 +1306,7 @@ async function lpAplicar() {
   const s = lpUltimo.resumen;
   const desactiva = document.getElementById('lpDesactivarFaltantes').checked ? s.faltantes : 0;
   const texto =
-    `Se van a actualizar ${s.actualiza} producto(s) y crear ${s.nuevo} nuevo(s)` +
+    `Se van a actualizar ${s.actualiza} producto(s)${s.cambia_proveedor ? ` (${s.cambia_proveedor} pasan de otro proveedor a ${lpUltimo.proveedor})` : ''} y crear ${s.nuevo} nuevo(s)` +
     (desactiva ? `, y desactivar ${desactiva} que no vienen en la lista` : '') +
     '.\n\nSi sale mal, lo podés volver atrás con el botón "↩️ Deshacer" en Productos. ¿Aplicar?';
   if (!confirm(texto)) return;

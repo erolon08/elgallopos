@@ -128,6 +128,9 @@ function procesar(buffer, opciones = {}, { aplicar = false } = {}) {
   const crearNuevos = opciones.crear_nuevos !== false && opciones.crear_nuevos !== 'false' && opciones.crear_nuevos !== '0';
   const actualizarDescripcion = opciones.actualizar_descripcion === true || opciones.actualizar_descripcion === 'true' || opciones.actualizar_descripcion === '1';
   const desactivarFaltantes = opciones.desactivar_faltantes === true || opciones.desactivar_faltantes === 'true' || opciones.desactivar_faltantes === '1';
+  // Código ya cargado con otro proveedor (mal cargado): pasarlo a este y
+  // actualizarlo. Sin esta opción, esos no se tocan.
+  const pasarOtroProveedor = opciones.pasar_otro_proveedor === true || opciones.pasar_otro_proveedor === 'true' || opciones.pasar_otro_proveedor === '1';
 
   // Familia de los productos nuevos: la elegida, o la más usada en los
   // productos de este proveedor.
@@ -197,7 +200,8 @@ function procesar(buffer, opciones = {}, { aplicar = false } = {}) {
       filas.push({ ...calculo, estado: 'omitido', motivo: 'Es un servicio (su precio sale de la mano de obra)' });
       return;
     }
-    if (actual.proveedor_id && actual.proveedor_id !== proveedor_id) {
+    const deOtroProveedor = !!actual.proveedor_id && actual.proveedor_id !== proveedor_id;
+    if (deOtroProveedor && !pasarOtroProveedor) {
       filas.push({ ...calculo, estado: 'otro_proveedor', motivo: `Ese código ya está cargado con el proveedor ${actual.proveedor_nombre || '(otro)'}: no se toca` });
       return;
     }
@@ -222,6 +226,7 @@ function procesar(buffer, opciones = {}, { aplicar = false } = {}) {
       precio_debito_actual: actual.precio_debito,
       precio_efectivo_actual: actual.precio_efectivo,
       reactiva: actual.activo !== 1,
+      proveedor_anterior: deOtroProveedor ? actual.proveedor_nombre || '(otro)' : null,
       estado: igual ? 'igual' : 'actualiza',
     });
   });
@@ -245,6 +250,7 @@ function procesar(buffer, opciones = {}, { aplicar = false } = {}) {
     error: cuenta('error'),
     netos: filas.filter((f) => f.neto && ['actualiza', 'nuevo', 'igual'].includes(f.estado)).length,
     reactiva: filas.filter((f) => f.reactiva && f.estado === 'actualiza').length,
+    cambia_proveedor: filas.filter((f) => f.proveedor_anterior && f.estado === 'actualiza').length,
     faltantes: faltantes.length,
     del_proveedor: db.prepare('SELECT COUNT(*) AS n FROM productos WHERE proveedor_id = ?').get(proveedor_id).n,
   };
