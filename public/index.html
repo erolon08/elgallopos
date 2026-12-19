@@ -311,6 +311,7 @@
               <input type="file" id="prodImportarInput" accept=".xlsx,.xls" style="display:none" onchange="importarExcel(event)">
               <button class="btn outline" onclick="document.getElementById('prodImportarProveedoresInput').click()" title="Planilla de 2 columnas: Código y Proveedor — solo actualiza el proveedor de los productos que ya existen">Importar proveedores</button>
               <input type="file" id="prodImportarProveedoresInput" accept=".xlsx,.xls" style="display:none" onchange="importarProveedoresExcel(event)">
+              <button class="btn outline" onclick="abrirProveedores()" title="Ver los proveedores, unir repetidos, cambiar nombres">Proveedores</button>
               <button class="btn outline" onclick="abrirListaProveedor()" title="Subir la planilla de precios de un proveedor: actualiza los productos que ya están y crea los que faltan">Importar lista de proveedor</button>
               <button class="btn outline" onclick="abrirActualizarPrecios()">Actualizar precios masivo</button>
               <button class="btn primary" onclick="openProducto()">+ Nuevo producto</button>
@@ -1223,6 +1224,23 @@
       <button class="btn outline" onclick="closeFacturarVenta()">Cancelar</button>
     </div>
     <div class="small" style="margin-top:8px">"Cambiar precio o productos" abre la venta en la pantalla de Venta para modificarla. Al cobrarla como factura, la venta original se anula sola (vuelve el stock y se saca de la caja lo que se había cobrado).</div>
+  </div>
+</div>
+
+<div class="modal" id="proveedoresModal">
+  <div class="modal-box" style="max-width:780px">
+    <div class="section-title"><h3>Proveedores</h3><button class="btn light" onclick="cerrarProveedores()">✕</button></div>
+    <div class="notice">
+      <b>Unir proveedores repetidos</b> (ej. "BRONZEN" y "BRONZEN S.A"): todos los productos y compras del primero pasan al segundo, y el primero se borra.
+      <div class="toolbar" style="margin-top:8px">
+        <div class="field"><label>Pasar todo de</label><select id="provUnirDesde"></select></div>
+        <div class="field"><label>a</label><select id="provUnirHacia"></select></div>
+        <button class="btn primary" onclick="unirProveedores()">Unir</button>
+      </div>
+    </div>
+    <div class="table-wrap" style="max-height:420px;margin-top:12px">
+      <table><thead><tr><th>Proveedor</th><th>Productos</th><th>Compras</th><th></th></tr></thead><tbody id="provBody"></tbody></table>
+    </div>
   </div>
 </div>
 

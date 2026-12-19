@@ -993,6 +993,119 @@ async function confirmarActualizarPrecios() {
 }
 
 // ============================================================
+// PROVEEDORES: ver, unir repetidos, cambiar nombre, borrar vacíos
+// ============================================================
+let provLista = [];
+// "BRONZEN S.A." y "Bronzen" dan lo mismo: sin acentos, sin puntuación y
+// sin la forma societaria del final.
+function nombreProveedorBase(nombre) {
+  const sufijos = new Set(['sa', 'srl', 'sas', 'sh', 'saic', 'sacif', 'sacifi', 'sacifia', 'sca', 'scs', 'ltda', 'cia', 'y', 'hnos']);
+  return String(nombre || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/\b([a-z])\.(?=[a-z]\.?)/g, '$1') // s.a. → sa, s.r.l. → srl
+    .replace(/[^a-z0-9 ]+/g, ' ')
+    .split(/\s+/)
+    .filter(Boolean)
+    .filter((p, i, todas) => !(i > 0 && sufijos.has(p) && todas.slice(i).every((x) => sufijos.has(x))))
+    .join(' ');
+}
+async function abrirProveedores() {
+  document.getElementById('proveedoresModal').classList.add('open');
+  await cargarProveedoresUso();
+}
+function cerrarProveedores() {
+  document.getElementById('proveedoresModal').classList.remove('open');
+}
+async function cargarProveedoresUso() {
+  provLista = await (await fetch('/api/proveedores/uso')).json();
+  const porBase = {};
+  provLista.forEach((p) => {
+    const base = nombreProveedorBase(p.nombre);
+    (porBase[base] = porBase[base] || []).push(p);
+  });
+  const opciones = provLista.map((p) => `<option value="${p.id}">${escapeHtml(p.nombre)} (${p.productos} productos)</option>`).join('');
+  const desde = document.getElementById('provUnirDesde');
+  const hacia = document.getElementById('provUnirHacia');
+  desde.innerHTML = '<option value="">Elegí…</option>' + opciones;
+  hacia.innerHTML = '<option value="">Elegí…</option>' + opciones;
+  // Si hay repetidos, la unión queda preparada: del que tiene menos
+  // productos al que tiene más.
+  const grupo = Object.values(porBase).find((g) => g.length > 1);
+  if (grupo) {
+    const orden = [...grupo].sort((a, b) => b.productos + b.compras - (a.productos + a.compras));
+    hacia.value = orden[0].id;
+    desde.value = orden[1].id;
+  }
+  document.getElementById('provBody').innerHTML =
+    provLista
+      .map((p) => {
+        const gemelos = porBase[nombreProveedorBase(p.nombre)].filter((x) => x.id !== p.id);
+        const vacio = !p.productos && !p.productos_inactivos && !p.compras;
+        return `<tr>
+          <td><b>${escapeHtml(p.nombre)}</b>${gemelos.length ? `<br><span class="status s-warn">parece el mismo que ${escapeHtml(gemelos.map((g) => g.nombre).join(', '))}</span>` : ''}</td>
+          <td>${p.productos}${p.productos_inactivos ? ` <span class="small">(+${p.productos_inactivos} inactivos)</span>` : ''}</td>
+          <td>${p.compras}</td>
+          <td style="white-space:nowrap">
+            <button class="btn light" onclick="renombrarProveedor(${p.id})">✏️ Nombre</button>
+            <button class="btn light" onclick="document.getElementById('provUnirDesde').value='${p.id}';document.getElementById('provUnirHacia').focus()" title="Pasar todo lo de este proveedor a otro">Unir a otro…</button>
+            ${vacio ? `<button class="btn light" onclick="borrarProveedor(${p.id})">🗑️ Borrar</button>` : ''}
+          </td>
+        </tr>`;
+      })
+      .join('') || '<tr><td colspan="4" class="small">No hay proveedores cargados.</td></tr>';
+}
+async function despuesDeCambiarProveedores() {
+  await cargarProveedoresUso();
+  if (typeof cargarProveedoresGlobal === 'function') await cargarProveedoresGlobal();
+  cargarProductos();
+}
+async function unirProveedores() {
+  const desdeId = Number(document.getElementById('provUnirDesde').value);
+  const haciaId = Number(document.getElementById('provUnirHacia').value);
+  if (!desdeId || !haciaId) return alert('Elegí los dos proveedores.');
+  if (desdeId === haciaId) return alert('Elegí dos proveedores distintos.');
+  const desde = provLista.find((p) => p.id === desdeId);
+  const hacia = provLista.find((p) => p.id === haciaId);
+  const cant = desde.productos + desde.productos_inactivos;
+  if (
+    !confirm(
+      `Pasar todo de "${desde.nombre}" a "${hacia.nombre}":\n\n` +
+        `- ${cant} producto(s)${desde.compras ? ` y ${desde.compras} compra(s)` : ''} pasan a "${hacia.nombre}".\n` +
+        `- "${desde.nombre}" se borra.\n\n¿Unir?`
+    )
+  )
+    return;
+  const res = await fetch('/api/proveedores/unir', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ desde_id: desdeId, hacia_id: haciaId }),
+  });
+  const data = await res.json();
+  if (!res.ok) return alert('Error: ' + data.error);
+  alert(`Listo: ${data.productos} producto(s)${data.compras ? ` y ${data.compras} compra(s)` : ''} pasaron a "${data.hacia}", y "${data.desde}" se borró.`);
+  despuesDeCambiarProveedores();
+}
+async function renombrarProveedor(id) {
+  const p = provLista.find((x) => x.id === id);
+  const nombre = prompt('Nuevo nombre del proveedor:', p ? p.nombre : '');
+  if (nombre == null || !nombre.trim() || (p && nombre.trim() === p.nombre)) return;
+  const res = await fetch(`/api/proveedores/${id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ nombre }) });
+  const data = await res.json();
+  if (!res.ok) return alert('Error: ' + data.error);
+  despuesDeCambiarProveedores();
+}
+async function borrarProveedor(id) {
+  const p = provLista.find((x) => x.id === id);
+  if (!confirm(`¿Borrar el proveedor "${p ? p.nombre : ''}"? No tiene productos ni compras.`)) return;
+  const res = await fetch(`/api/proveedores/${id}`, { method: 'DELETE' });
+  const data = await res.json();
+  if (!res.ok) return alert('Error: ' + data.error);
+  despuesDeCambiarProveedores();
+}
+
+// ============================================================
 // IMPORTAR LISTA DE PRECIOS DE UN PROVEEDOR
 // ============================================================
 // Variables propias (lp*): no se cruzan con las del masivo (masPrec*).
