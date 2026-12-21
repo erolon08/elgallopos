@@ -90,6 +90,22 @@ router.post('/movimientos/:movId/deshacer-cobro-cc', (req, res) => {
   }
 });
 
+// Corregir solo la forma de pago de un cobro de cuenta corriente (ver
+// cc.service cambiarFormaPagoCobro): no toca el saldo del cliente.
+router.post('/movimientos/:movId/forma-pago-cobro-cc', (req, res) => {
+  try {
+    ccService.cambiarFormaPagoCobro(Number(req.params.movId), req.body.forma_pago, {
+      usuario_id: req.body.usuario_id,
+      terminal: req.body.terminal,
+    });
+    const turno = cajaService.obtener(cajaService.turnoAbierto().id);
+    emitVentaEvent('caja:actualizada', turno);
+    res.json(turno);
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
 router.post('/:id/movimientos', (req, res) => {
   try {
     const turno = cajaService.agregarMovimiento(Number(req.params.id), req.body);

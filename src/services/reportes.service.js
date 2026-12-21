@@ -286,7 +286,9 @@ function ventasPorFormaPago({ anio, mes, desde, hasta }) {
 }
 
 // Egresos de caja (gastos, retiros, empleados, rendiciones a cerrajeros, etc.),
-// sin contar los envíos a caja fuerte (esos se muestran aparte).
+// sin contar los envíos a caja fuerte (esos se muestran aparte) ni los
+// egresos de cuenta corriente (un cobro deshecho o la corrección de su forma
+// de pago no son gastos: ya restan en cobrosCuentaCorrientePorFormas).
 function gastos({ anio, mes, desde, hasta, tipo_egreso, forma_pago }) {
   const { sql, params } = condicionRango('creado_en', { anio, mes, desde, hasta });
   let extra = '';
@@ -301,7 +303,7 @@ function gastos({ anio, mes, desde, hasta, tipo_egreso, forma_pago }) {
   return db
     .prepare(
       `SELECT COALESCE(SUM(monto), 0) AS total FROM caja_movimientos
-       WHERE tipo = 'egreso' AND categoria NOT IN ('venta', 'caja_fuerte') ${sql} ${extra}`
+       WHERE tipo = 'egreso' AND categoria NOT IN ('venta', 'caja_fuerte', 'cuenta_corriente') ${sql} ${extra}`
     )
     .get(params).total;
 }
@@ -329,7 +331,9 @@ function ingresosVarios({ anio, mes, desde, hasta }) {
 // bolsillo que le corresponde (Efectivo, Pago Electrónico o Cheque) en vez
 // de dejarlo como un monto suelto sin clasificar. La venta que generó esa
 // deuda ya restó su monto de "Facturación" en cuentaCorriente(); acá es
-// donde se ve la plata real entrando de vuelta.
+// donde se ve la plata real entrando de vuelta. Los egresos de esta misma
+// categoría (un cobro deshecho, o la corrección de su forma de pago) restan:
+// si no, un cobro cargado mal y corregido contaría dos veces.
 function cobrosCuentaCorrientePorFormas(formas, { anio, mes, desde, hasta }) {
   const { sql, params } = condicionRango('creado_en', { anio, mes, desde, hasta });
   const placeholders = formas.map((_, i) => `@forma${i}`).join(',');
@@ -338,8 +342,8 @@ function cobrosCuentaCorrientePorFormas(formas, { anio, mes, desde, hasta }) {
   });
   return db
     .prepare(
-      `SELECT COALESCE(SUM(monto), 0) AS total FROM caja_movimientos
-       WHERE tipo = 'ingreso' AND categoria = 'cuenta_corriente' AND forma_pago IN (${placeholders}) ${sql}`
+      `SELECT COALESCE(SUM(CASE WHEN tipo = 'ingreso' THEN monto ELSE -monto END), 0) AS total FROM caja_movimientos
+       WHERE categoria = 'cuenta_corriente' AND forma_pago IN (${placeholders}) ${sql}`
     )
     .get(params).total;
 }
@@ -400,7 +404,7 @@ function gastosPorTipo({ anio, mes, desde, hasta, forma_pago }) {
     .prepare(
       `SELECT COALESCE(tipo_egreso, categoria) AS etiqueta, SUM(monto) AS total
        FROM caja_movimientos
-       WHERE tipo = 'egreso' AND categoria NOT IN ('venta', 'caja_fuerte') ${sql} ${extra}
+       WHERE tipo = 'egreso' AND categoria NOT IN ('venta', 'caja_fuerte', 'cuenta_corriente') ${sql} ${extra}
        GROUP BY etiqueta
        ORDER BY total DESC
        LIMIT 15`
@@ -430,7 +434,7 @@ function tiposEgresoDisponibles() {
     .prepare(
       `SELECT DISTINCT COALESCE(tipo_egreso, categoria) AS etiqueta
        FROM caja_movimientos
-       WHERE tipo = 'egreso' AND categoria NOT IN ('venta', 'caja_fuerte')
+       WHERE tipo = 'egreso' AND categoria NOT IN ('venta', 'caja_fuerte', 'cuenta_corriente')
        ORDER BY etiqueta`
     )
     .all()
@@ -574,7 +578,7 @@ function exportarFilasGastos({ desde, hasta }) {
     .prepare(
       `SELECT creado_en AS fecha, COALESCE(tipo_egreso, categoria) AS tipo, concepto, forma_pago, monto
        FROM caja_movimientos
-       WHERE tipo = 'egreso' AND categoria NOT IN ('venta', 'caja_fuerte') ${sql}
+       WHERE tipo = 'egreso' AND categoria NOT IN ('venta', 'caja_fuerte', 'cuenta_corriente') ${sql}
        ORDER BY creado_en`
     )
     .all(params);

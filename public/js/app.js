@@ -2135,6 +2135,7 @@ function renderCaja() {
       (e) =>
         e.tipo === 'egreso' &&
         e.categoria === 'cuenta_corriente' &&
+        e.referencia_tipo !== 'cc_correccion' &&
         (m.cc_movimiento_id
           ? e.cc_movimiento_id === m.cc_movimiento_id
           : e.referencia_id === m.referencia_id && Number(e.monto) === Number(m.monto) && (e.forma_pago || '') === (m.forma_pago || ''))
@@ -2144,7 +2145,8 @@ function renderCaja() {
       return `<button class="btn light" onclick="editarMovimientoCaja(${m.id})">✎</button> <button class="btn light" onclick="quitarMovimientoCaja(${m.id})">✕</button>`;
     }
     if (m.categoria === 'cuenta_corriente' && m.tipo === 'ingreso' && m.referencia_tipo === 'cliente' && !cobroCcYaDeshecho(m)) {
-      return `<button class="btn light" onclick="deshacerCobroCcDesdeCaja(${m.id})" title="Deshace este cobro (el saldo del cliente vuelve a subir y acá se compensa con un egreso) para volver a cargarlo bien">↩️ Deshacer cobro</button>`;
+      return `<button class="btn light" onclick="abrirCcFormaPago(${m.id})" title="Corregir solo la forma de pago (no cambia lo que debe el cliente)">💳 Forma de pago</button>
+        <button class="btn light" onclick="deshacerCobroCcDesdeCaja(${m.id})" title="Deshace este cobro (el saldo del cliente vuelve a subir y acá se compensa con un egreso) para volver a cargarlo bien">↩️ Deshacer cobro</button>`;
     }
     return '';
   };
@@ -2155,7 +2157,7 @@ function renderCaja() {
           <td>${m.tipo === 'ingreso' ? 'Ingreso' : 'Egreso'}</td>
           <td>${escapeHtml(labelCategoriaMovimiento(m.categoria))}${m.tipo_egreso ? ' — ' + escapeHtml(m.tipo_egreso) : ''}</td>
           <td>${m.concepto || ''}</td>
-          <td>${m.forma_pago || ''}</td>
+          <td>${m.forma_pago || ''}${formaCorregidaCobroCc(m)}</td>
           <td>${moneyStr(m.monto)}</td>
           <td style="white-space:nowrap">${accionesMovimiento(m)}</td>
         </tr>
@@ -2354,6 +2356,55 @@ async function confirmarMovimientoCaja() {
 // subir, sus facturas vuelven a quedar pendientes y acá aparece un egreso
 // que cancela este ingreso. Después se vuelve a cobrar bien desde la
 // Cuenta Corriente del cliente.
+// Si a un cobro de cuenta corriente se le corrigió la forma de pago, en su
+// fila se ve a cuál (la última corrección).
+function formaCorregidaCobroCc(m) {
+  if (!(m.categoria === 'cuenta_corriente' && m.tipo === 'ingreso' && m.referencia_tipo === 'cliente' && m.cc_movimiento_id)) return '';
+  const correcciones = cajaTurnoActual.movimientos.filter(
+    (e) => e.referencia_tipo === 'cc_correccion' && e.tipo === 'ingreso' && e.cc_movimiento_id === m.cc_movimiento_id
+  );
+  if (!correcciones.length) return '';
+  return `<br><span class="small" style="color:var(--muted)">corregido a ${escapeHtml(correcciones[correcciones.length - 1].forma_pago)}</span>`;
+}
+
+// Corregir solo la forma de pago de un cobro de cuenta corriente.
+// Variables propias (ccFp*), no se cruzan con el cobro de ventas.
+let ccFpMovId = null;
+function abrirCcFormaPago(movId) {
+  const m = cajaTurnoActual.movimientos.find((x) => x.id === movId);
+  if (!m) return;
+  const correcciones = cajaTurnoActual.movimientos.filter(
+    (e) => e.referencia_tipo === 'cc_correccion' && e.tipo === 'ingreso' && m.cc_movimiento_id && e.cc_movimiento_id === m.cc_movimiento_id
+  );
+  const formaActual = correcciones.length ? correcciones[correcciones.length - 1].forma_pago : m.forma_pago || 'Efectivo';
+  ccFpMovId = movId;
+  document.getElementById('ccFormaPagoTexto').innerHTML = `${escapeHtml(m.concepto || 'Cobro cuenta corriente')}<br><b>${moneyStr(m.monto)}</b> — hoy figura como <b>${escapeHtml(formaActual)}</b>.`;
+  const sel = document.getElementById('ccFormaPagoNueva');
+  sel.value = formaActual === 'Efectivo' ? 'Transferencia' : 'Efectivo';
+  document.getElementById('ccFormaPagoModal').classList.add('open');
+}
+function cerrarCcFormaPago() {
+  document.getElementById('ccFormaPagoModal').classList.remove('open');
+  ccFpMovId = null;
+}
+async function confirmarCcFormaPago() {
+  if (!ccFpMovId) return;
+  const res = await fetch(`/api/caja/movimientos/${ccFpMovId}/forma-pago-cobro-cc`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ forma_pago: document.getElementById('ccFormaPagoNueva').value, usuario_id: session.id, terminal: session.rol }),
+  });
+  const data = await res.json();
+  if (!res.ok) {
+    alert('Error: ' + data.error);
+    return;
+  }
+  cerrarCcFormaPago();
+  cajaTurnoActual = data;
+  renderCaja();
+  cargarHistorialCaja();
+}
+
 async function deshacerCobroCcDesdeCaja(movId) {
   if (
     !confirm(

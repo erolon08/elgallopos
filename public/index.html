@@ -1227,6 +1227,23 @@
   </div>
 </div>
 
+<div class="modal" id="ccFormaPagoModal">
+  <div class="modal-box" style="max-width:440px">
+    <div class="section-title"><h3>Cambiar forma de pago del cobro</h3><button class="btn light" onclick="cerrarCcFormaPago()">✕</button></div>
+    <p id="ccFormaPagoTexto" style="margin-top:0"></p>
+    <div class="field"><label>Forma de pago correcta</label>
+      <select id="ccFormaPagoNueva">
+        <option>Efectivo</option><option>Transferencia</option><option>Débito</option><option>Crédito</option><option>QR</option><option>Cheque</option>
+      </select>
+    </div>
+    <div class="small" style="margin-top:8px">No cambia lo que debe el cliente ni a qué facturas se aplicó el pago: solo pasa la plata de una forma de pago a otra en la caja (queda un egreso con la forma anterior y un ingreso con la correcta).</div>
+    <div class="toolbar" style="margin-top:12px">
+      <button class="btn primary" onclick="confirmarCcFormaPago()">Guardar</button>
+      <button class="btn outline" onclick="cerrarCcFormaPago()">Cancelar</button>
+    </div>
+  </div>
+</div>
+
 <div class="modal" id="proveedoresModal">
   <div class="modal-box" style="max-width:780px">
     <div class="section-title"><h3>Proveedores</h3><button class="btn light" onclick="cerrarProveedores()">✕</button></div>

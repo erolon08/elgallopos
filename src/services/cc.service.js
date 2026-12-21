@@ -325,4 +325,60 @@ function deshacerPagoDesdeCaja(caja_movimiento_id, opts = {}) {
   return deshacerPago(cliente_id, pagoId, opts);
 }
 
-module.exports = { registrarMovimiento, movimientos, registrarPago, deshacerPago, deshacerPagoDesdeCaja, listarDeudas, pendientesDeCliente };
+// Corregir SOLO la forma de pago de un cobro de cuenta corriente (ej. se
+// cargó Efectivo y fue Transferencia), parado en su fila de la caja. A
+// diferencia de deshacerPago, no toca el saldo del cliente ni a qué
+// facturas se aplicó: por eso se puede hacer aunque el cliente ya tenga
+// movimientos posteriores. En la caja del turno abierto queda un egreso
+// con la forma vieja y un ingreso con la nueva (mismo criterio que
+// "cambiar forma de pago" de una venta), y el cobro del cliente queda con
+// la forma correcta.
+const FORMAS_PAGO_COBRO = ['Efectivo', 'Débito', 'Crédito', 'Transferencia', 'QR', 'Cheque'];
+const cambiarFormaPagoCobro = db.transaction((caja_movimiento_id, nuevaForma, { usuario_id, terminal } = {}) => {
+  if (!FORMAS_PAGO_COBRO.includes(nuevaForma)) throw new Error('Elegí una forma de pago válida.');
+  const mov = db.prepare('SELECT * FROM caja_movimientos WHERE id = ?').get(caja_movimiento_id);
+  if (!mov) throw new Error('Movimiento de caja no encontrado');
+  if (mov.categoria !== 'cuenta_corriente' || mov.tipo !== 'ingreso' || mov.referencia_tipo !== 'cliente') {
+    throw new Error('Ese movimiento no es un cobro de cuenta corriente');
+  }
+  const cliente_id = mov.referencia_id;
+  let pago = mov.cc_movimiento_id ? db.prepare('SELECT * FROM cc_movimientos WHERE id = ?').get(mov.cc_movimiento_id) : null;
+  if (!pago) {
+    // Cobro anterior a que se guardara el vínculo: solo si es el último
+    // movimiento del cliente y coincide en monto y forma (no adivinar).
+    const ultimo = db.prepare('SELECT * FROM cc_movimientos WHERE cliente_id = ? ORDER BY id DESC LIMIT 1').get(cliente_id);
+    const coincide =
+      ultimo && ultimo.tipo === 'pago' && Math.abs(Math.abs(Number(ultimo.monto)) - Number(mov.monto)) < 0.01 && (ultimo.forma_pago || 'Efectivo') === (mov.forma_pago || 'Efectivo');
+    if (!coincide) throw new Error('No se pudo identificar ese cobro en la cuenta del cliente. Corregilo desde la Cuenta Corriente del cliente o con un movimiento manual.');
+    pago = ultimo;
+  }
+  const deshecho = db.prepare("SELECT 1 FROM cc_movimientos WHERE referencia_tipo = 'cc_movimiento' AND referencia_id = ? AND tipo = 'ajuste'").get(pago.id);
+  if (deshecho) throw new Error('Ese cobro ya se deshizo: no hace falta corregirle la forma de pago.');
+  const formaActual = pago.forma_pago || mov.forma_pago || 'Efectivo';
+  if (formaActual === nuevaForma) throw new Error(`Ese cobro ya figura como ${nuevaForma}.`);
+
+  const cliente = db.prepare('SELECT nombre FROM clientes WHERE id = ?').get(cliente_id) || { nombre: '' };
+  const monto = Math.abs(Number(pago.monto)) || Number(mov.monto);
+  const turno = cajaService.turnoAbiertoOCrear(terminal);
+  const insertar = db.prepare(
+    `INSERT INTO caja_movimientos (caja_turno_id, tipo, categoria, concepto, monto, forma_pago, referencia_tipo, referencia_id, cc_movimiento_id, usuario_id)
+     VALUES (?, ?, 'cuenta_corriente', ?, ?, ?, 'cc_correccion', ?, ?, ?)`
+  );
+  const concepto = `Corrección forma de pago cobro cta. cte. — ${cliente.nombre} (${formaActual} → ${nuevaForma})`;
+  insertar.run(turno.id, 'egreso', concepto, monto, formaActual, cliente_id, pago.id, usuario_id || null);
+  insertar.run(turno.id, 'ingreso', concepto, monto, nuevaForma, cliente_id, pago.id, usuario_id || null);
+  db.prepare('UPDATE cc_movimientos SET forma_pago = ? WHERE id = ?').run(nuevaForma, pago.id);
+  return { cliente_id, monto, forma_anterior: formaActual, forma_nueva: nuevaForma };
+});
+
+module.exports = {
+  registrarMovimiento,
+  movimientos,
+  registrarPago,
+  deshacerPago,
+  deshacerPagoDesdeCaja,
+  cambiarFormaPagoCobro,
+  FORMAS_PAGO_COBRO,
+  listarDeudas,
+  pendientesDeCliente,
+};
