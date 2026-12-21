@@ -2559,7 +2559,6 @@ function construirCierreA4Html(t) {
         ${totalCajaFuerte > 0 ? `<div class="a4-total a4-total-verde">ENVÍO CAJA FUERTE<br>$${money.format(totalCajaFuerte)}</div>` : ''}
       </div>
     </div>
-    <p class="a4-muted a4-impreso">Impreso: ${new Date().toLocaleDateString('es-AR')}</p>
   `;
 }
 
@@ -4425,6 +4424,17 @@ function cambiarModoRendicion() {
     document.getElementById('rendHorasDescripcion').value = '';
     actualizarTotalHoras();
   }
+  // Período que se le rinde: si no se eligió, arranca en el de arriba
+  // (Desde/Hasta del cálculo por ventas) o en el día de hoy.
+  if (manual || porHora) {
+    const hoy = new Date();
+    const hoyStr = `${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, '0')}-${String(hoy.getDate()).padStart(2, '0')}`;
+    const prefijo = manual ? 'rendManual' : 'rendHoras';
+    const desde = document.getElementById(prefijo + 'Desde');
+    const hasta = document.getElementById(prefijo + 'Hasta');
+    if (!desde.value) desde.value = document.getElementById('rendDesde').value || hoyStr;
+    if (!hasta.value) hasta.value = document.getElementById('rendHasta').value || hoyStr;
+  }
   if (manual || porHora) limpiarRendicionPreview();
 }
 
@@ -4444,7 +4454,14 @@ async function generarRendicionPorHoras() {
   const res = await fetch('/api/rendiciones/horas', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ cerrajero_id, horas, valor_hora, descripcion: document.getElementById('rendHorasDescripcion').value.trim() }),
+    body: JSON.stringify({
+      cerrajero_id,
+      horas,
+      valor_hora,
+      descripcion: document.getElementById('rendHorasDescripcion').value.trim(),
+      fecha_desde: document.getElementById('rendHorasDesde').value,
+      fecha_hasta: document.getElementById('rendHorasHasta').value,
+    }),
   });
   const data = await res.json();
   if (!res.ok) return alert('Error: ' + data.error);
@@ -4471,7 +4488,13 @@ async function generarRendicionManual() {
   const res = await fetch('/api/rendiciones/manual', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ cerrajero_id, monto, descripcion }),
+    body: JSON.stringify({
+      cerrajero_id,
+      monto,
+      descripcion,
+      fecha_desde: document.getElementById('rendManualDesde').value,
+      fecha_hasta: document.getElementById('rendManualHasta').value,
+    }),
   });
   const data = await res.json();
   if (!res.ok) {
@@ -5166,14 +5189,16 @@ function construirRendicionA4Html(r) {
         : ''
     }
     <div class="a4-abajo">
-      <div class="a4-observaciones">Observaciones / Recibí conforme la suma acordada (firma y aclaración)</div>
+      <div class="a4-observaciones a4-recuadro-firma">
+        <div>Observaciones / Recibí conforme la suma acordada</div>
+        <div class="a4-firmas"><div class="a4-firma">Firma</div><div class="a4-firma">Aclaración</div></div>
+      </div>
       <div style="display:flex;flex-direction:column;gap:6px">
         <div class="a4-total">TOTAL BRUTO<br>$${money.format(r.total_bruto)}</div>
         <div class="a4-total">TOTAL DESCUENTOS<br>$${money.format(r.total_descuentos)}</div>
         <div class="a4-total">TOTAL A PAGAR<br>$${money.format(r.total_pagar)}</div>
       </div>
     </div>
-    <p class="a4-muted a4-impreso">Impreso: ${new Date().toLocaleDateString('es-AR')}</p>
   `;
 }
 
@@ -7450,7 +7475,6 @@ function construirDocumentoA4Html(tipo, doc) {
     }
     ${esPresupuesto ? '<p class="a4-muted">Presupuesto sujeto a modificaciones.</p>' : ''}
     ${cfg.ticket_pie ? `<p class="a4-muted">${cfg.ticket_pie.replace(/\n/g, '<br>')}</p>` : ''}
-    <p class="a4-muted a4-impreso">Impreso: ${new Date().toLocaleDateString('es-AR')}</p>
   `;
 }
 
@@ -7467,6 +7491,64 @@ async function cargarQrArcaSiCorresponde(tipo, doc) {
     doc.qrArca = null;
   }
 }
+
+// Al imprimir un documento A4 (venta, presupuesto, rendición, cierre,
+// resúmenes):
+//  - la página va sin márgenes del navegador (@page margin 0, solo
+//    mientras se imprime una A4): así Chrome no agrega arriba la fecha y
+//    hora de impresión ni abajo la dirección y el número de página, y el
+//    margen lo pone la hoja misma (12 mm de relleno);
+//  - si no entra en una hoja se achica lo justo para que entre entera, en
+//    vez de cortarse y salir en dos. zoom (no transform) porque cambia el
+//    tamaño real con el que el navegador arma las páginas; el ancho se
+//    agranda en la misma proporción para que, achicada, siga ocupando todo
+//    el ancho de la hoja.
+// Medidas en px de una A4 (a 96 por pulgada), con un pequeño margen de
+// seguridad en el alto.
+const A4_MARGEN_MM = 12;
+const A4_ANCHO_PX = Math.floor((210 * 96) / 25.4);
+const A4_ALTO_UTIL_PX = Math.floor(((297 - 2 * A4_MARGEN_MM - 4) * 96) / 25.4);
+let a4AjustadoParaImprimir = false;
+function ajustarA4AUnaHoja() {
+  const el = document.getElementById('ticketA4Contenido');
+  if (!el || !el.innerHTML.trim()) return;
+  const visible = el.style.display === 'block' || document.body.classList.contains('modo-impresion-a4');
+  if (!visible) return;
+  let estiloPagina = document.getElementById('estiloPaginaA4');
+  if (!estiloPagina) {
+    estiloPagina = document.createElement('style');
+    estiloPagina.id = 'estiloPaginaA4';
+    document.head.appendChild(estiloPagina);
+  }
+  estiloPagina.textContent = `@page { size: A4; margin: 0; } @media print { .ticket-a4 { padding: ${A4_MARGEN_MM}mm !important; } }`;
+  const displayAntes = el.style.display;
+  el.style.display = 'block';
+  el.style.zoom = '';
+  el.style.maxWidth = 'none';
+  el.style.padding = `${A4_MARGEN_MM}mm`;
+  el.style.width = A4_ANCHO_PX + 'px';
+  const margenPx = (2 * A4_MARGEN_MM * 96) / 25.4;
+  const altoContenido = el.scrollHeight - margenPx;
+  if (altoContenido > A4_ALTO_UTIL_PX) {
+    const escala = Math.max(0.4, A4_ALTO_UTIL_PX / altoContenido);
+    el.style.width = Math.floor(A4_ANCHO_PX / escala) + 'px';
+    el.style.zoom = String(escala);
+  }
+  el.style.display = displayAntes;
+  a4AjustadoParaImprimir = true;
+}
+function restaurarA4DespuesDeImprimir() {
+  if (!a4AjustadoParaImprimir) return;
+  const el = document.getElementById('ticketA4Contenido');
+  ['zoom', 'maxWidth', 'padding', 'width'].forEach((prop) => {
+    el.style[prop] = '';
+  });
+  const estiloPagina = document.getElementById('estiloPaginaA4');
+  if (estiloPagina) estiloPagina.textContent = '';
+  a4AjustadoParaImprimir = false;
+}
+window.addEventListener('beforeprint', ajustarA4AUnaHoja);
+window.addEventListener('afterprint', restaurarA4DespuesDeImprimir);
 
 async function imprimirEnA4() {
   if (!ultimoDocumentoParaTicket) return;
@@ -8929,7 +9011,6 @@ function resumenA4Header(titulo, desde, hasta) {
       <div class="a4-doc-info">
         <div class="a4-doc-numero">${titulo}</div>
         <div>Período: ${desde || 'inicio'} a ${hasta || 'hoy'}</div>
-        <div class="a4-muted">Impreso: ${new Date().toLocaleDateString('es-AR')}</div>
       </div>
     </div>
   `;

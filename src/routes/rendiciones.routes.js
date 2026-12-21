@@ -83,12 +83,12 @@ router.post('/', (req, res) => {
 // Para cerrajeros con pago_manual: carga directo el monto a pagar, sin
 // calcular nada por ventas.
 router.post('/manual', (req, res) => {
-  const { cerrajero_id, monto, descripcion } = req.body;
+  const { cerrajero_id, monto, descripcion, fecha_desde, fecha_hasta } = req.body;
   if (!cerrajero_id || !monto) {
     return res.status(400).json({ error: 'Faltan cerrajero_id o monto' });
   }
   try {
-    const rendicion = rendicionesService.generarManual({ cerrajero_id, monto, descripcion });
+    const rendicion = rendicionesService.generarManual({ cerrajero_id, monto, descripcion, fecha_desde, fecha_hasta });
     res.status(201).json(rendicion);
   } catch (err) {
     res.status(400).json({ error: err.message });
@@ -97,10 +97,10 @@ router.post('/manual', (req, res) => {
 
 // Para quien cobra por hora (cerrajeros.valor_hora > 0): horas × valor.
 router.post('/horas', (req, res) => {
-  const { cerrajero_id, horas, valor_hora, descripcion } = req.body;
+  const { cerrajero_id, horas, valor_hora, descripcion, fecha_desde, fecha_hasta } = req.body;
   if (!cerrajero_id) return res.status(400).json({ error: 'Falta cerrajero_id' });
   try {
-    const rendicion = rendicionesService.generarPorHoras({ cerrajero_id, horas, valor_hora, descripcion });
+    const rendicion = rendicionesService.generarPorHoras({ cerrajero_id, horas, valor_hora, descripcion, fecha_desde, fecha_hasta });
     res.status(201).json(rendicion);
   } catch (err) {
     res.status(400).json({ error: err.message });

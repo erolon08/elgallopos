@@ -412,6 +412,10 @@
           <div id="rendHorasWrap" style="display:none">
             <div class="notice" style="margin-bottom:12px">Cobra por hora: cargá cuántas horas trabajó y se calcula lo que hay que pagarle.</div>
             <div class="toolbar">
+              <div class="field"><label>Desde</label><input id="rendHorasDesde" type="date"></div>
+              <div class="field"><label>Hasta</label><input id="rendHorasHasta" type="date"></div>
+            </div>
+            <div class="toolbar">
               <div class="field"><label>Cantidad de horas</label><input id="rendHoras" type="number" step="any" min="0" placeholder="Ej: 8" oninput="actualizarTotalHoras()"></div>
               <div class="field"><label>Valor de la hora ($)</label><input id="rendValorHora" type="number" step="any" oninput="actualizarTotalHoras()"></div>
               <div class="field" style="flex:2"><label>Descripción (opcional)</label><input id="rendHorasDescripcion" placeholder="Ej: Limpieza del local"></div>
@@ -424,6 +428,10 @@
 
           <div id="rendManualWrap" style="display:none">
             <div class="notice" style="margin-bottom:12px">Este cerrajero tiene pago manual: no se calcula nada por ventas, cargá directo cuánto le pagás.</div>
+            <div class="toolbar">
+              <div class="field"><label>Desde</label><input id="rendManualDesde" type="date"></div>
+              <div class="field"><label>Hasta</label><input id="rendManualHasta" type="date"></div>
+            </div>
             <div class="toolbar">
               <div class="field" style="flex:2"><label>Descripción (opcional)</label><input id="rendManualDescripcion" placeholder="Ej: Sueldo del mes, viáticos..."></div>
               <div class="field"><label>Monto a pagar</label><input id="rendManualMonto" type="number" step="any" placeholder="0"></div>

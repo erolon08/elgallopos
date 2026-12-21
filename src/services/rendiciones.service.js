@@ -296,21 +296,32 @@ function generar({ cerrajero_id, filtros, descuentos_extra = [] }) {
 // vez de un % de lo que vende). Queda como una rendición más, con una sola
 // línea de detalle a modo de registro — desde ahí se puede marcar como
 // pagada o editar igual que cualquier otra.
-function generarManual({ cerrajero_id, monto, descripcion }) {
+// Período que se le rinde en una rendición manual o por horas (ej. "del 1
+// al 15"): las fechas elegidas, o el día de hoy si no vienen.
+function periodoElegido(fecha_desde, fecha_hasta) {
+  const hoy = db.prepare("SELECT date('now','localtime') AS hoy").get().hoy;
+  const valida = (f) => (/^\d{4}-\d{2}-\d{2}$/.test(String(f || '')) ? String(f) : null);
+  const desde = valida(fecha_desde) || valida(fecha_hasta) || hoy;
+  const hasta = valida(fecha_hasta) || desde;
+  if (desde > hasta) throw new Error('La fecha "Desde" no puede ser posterior a "Hasta".');
+  return { desde, hasta };
+}
+
+function generarManual({ cerrajero_id, monto, descripcion, fecha_desde, fecha_hasta }) {
   const cerrajero = db.prepare('SELECT * FROM cerrajeros WHERE id = ?').get(cerrajero_id);
   if (!cerrajero) throw new Error('Cerrajero no encontrado');
   const montoNum = Number(monto);
   if (!montoNum || montoNum <= 0) throw new Error('El monto a pagar tiene que ser mayor a 0');
-  const hoy = db.prepare("SELECT date('now','localtime') AS hoy").get().hoy;
+  const { desde, hasta } = periodoElegido(fecha_desde, fecha_hasta);
   const desc = descripcion && descripcion.trim() ? descripcion.trim() : 'Pago manual';
 
   const tx = db.transaction(() => {
     const info = db
       .prepare(
         `INSERT INTO rendiciones (cerrajero_id, fecha_desde, fecha_hasta, total_bruto, total_descuentos, total_pagar)
-         VALUES (@cerrajero_id, @hoy, @hoy, @monto, 0, @monto)`
+         VALUES (@cerrajero_id, @desde, @hasta, @monto, 0, @monto)`
       )
-      .run({ cerrajero_id, hoy, monto: montoNum });
+      .run({ cerrajero_id, desde, hasta, monto: montoNum });
     const rendicion_id = info.lastInsertRowid;
 
     db.prepare(
@@ -327,7 +338,7 @@ function generarManual({ cerrajero_id, monto, descripcion }) {
 // Para quien cobra por hora (ej. limpieza): horas × valor de la hora, sin
 // calcular nada por ventas. Queda un renglón tipo 'horas' (cantidad =
 // horas, monto_base = valor de la hora) para que el ticket muestre la cuenta.
-function generarPorHoras({ cerrajero_id, horas, valor_hora, descripcion }) {
+function generarPorHoras({ cerrajero_id, horas, valor_hora, descripcion, fecha_desde, fecha_hasta }) {
   const cerrajero = db.prepare('SELECT * FROM cerrajeros WHERE id = ?').get(cerrajero_id);
   if (!cerrajero) throw new Error('Cerrajero no encontrado');
   const horasNum = Number(horas);
@@ -335,16 +346,16 @@ function generarPorHoras({ cerrajero_id, horas, valor_hora, descripcion }) {
   if (!(horasNum > 0)) throw new Error('La cantidad de horas tiene que ser mayor a 0');
   if (!(valorNum > 0)) throw new Error('El valor de la hora tiene que ser mayor a 0');
   const monto = Math.round(horasNum * valorNum);
-  const hoy = db.prepare("SELECT date('now','localtime') AS hoy").get().hoy;
+  const { desde, hasta } = periodoElegido(fecha_desde, fecha_hasta);
   const desc = descripcion && descripcion.trim() ? descripcion.trim() : 'Horas trabajadas';
 
   const tx = db.transaction(() => {
     const info = db
       .prepare(
         `INSERT INTO rendiciones (cerrajero_id, fecha_desde, fecha_hasta, total_bruto, total_descuentos, total_pagar)
-         VALUES (@cerrajero_id, @hoy, @hoy, @monto, 0, @monto)`
+         VALUES (@cerrajero_id, @desde, @hasta, @monto, 0, @monto)`
       )
-      .run({ cerrajero_id, hoy, monto });
+      .run({ cerrajero_id, desde, hasta, monto });
     const rendicion_id = info.lastInsertRowid;
     db.prepare(
       `INSERT INTO rendicion_detalle (rendicion_id, venta_item_id, tipo, codigo, descripcion, venta_numero, cantidad, monto_base, porcentaje, monto_rendido)
