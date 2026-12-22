@@ -1008,12 +1008,7 @@ const cambiarFormaPago = db.transaction((id, { pagos, usuario_id, terminal } = {
   });
 
   const formaPagoResumen = pagos.length > 1 ? 'Pago combinado' : pagos[0].forma_pago;
-  // Queda anotado cuándo se cambió y cómo estaba antes (se ve en "Ver detalle").
-  const textoPagos = (lista) =>
-    lista.map((p) => `${p.forma_pago}${p.marca ? ' (' + p.marca + ')' : ''}: $${Math.round(Number(p.monto) || 0).toLocaleString('es-AR')}`).join(', ');
-  db.prepare(
-    `UPDATE ventas SET forma_pago = ?, cta_cte_saldo_pendiente = ?, forma_pago_anterior = ?, forma_pago_modificada_en = datetime('now','localtime') WHERE id = ?`
-  ).run(formaPagoResumen, ctaCteNueva, textoPagos(pagosViejos), id);
+  db.prepare('UPDATE ventas SET forma_pago = ?, cta_cte_saldo_pendiente = ? WHERE id = ?').run(formaPagoResumen, ctaCteNueva, id);
   return obtener(id);
 });
 

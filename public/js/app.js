@@ -8258,7 +8258,7 @@ async function verDetalleVenta(id) {
     ${notaCreditoHtml}
     ${motivoAnulacionHtml}
     <div class="table-wrap"><table class="tabla-venta-detalle"><thead><tr><th>Código</th><th>Cant.</th><th>Descripción</th><th>Cerrajero</th><th>Precio</th><th>Subtotal</th></tr></thead><tbody>${filasItems}</tbody></table></div>
-    <p style="margin-top:10px"><b>Pagos:</b> ${pagosTxt}${textoModificado(venta.forma_pago_modificada_en, venta.forma_pago_anterior)}</p>
+    <p style="margin-top:10px"><b>Pagos:</b> ${pagosTxt}</p>
     ${puedeCambiarPago ? '<div id="detPagoEditor"></div>' : ''}
     <p><b>Total: $ ${money.format(venta.total)}</b></p>
   `;
@@ -8276,8 +8276,8 @@ function closeDetalleVenta() {
   document.getElementById('detalleVentaModal').classList.remove('open');
   cargarVentasHistorial();
 }
-// "modificado el 21/12/2026 10:35 (antes: RAMON)" debajo de lo que se
-// cambió en "Ver detalle" (cerrajero de una línea, forma de pago).
+// "modificado el 21/12/2026 10:35 (antes: RAMON)" debajo del cerrajero de
+// una línea, si se cambió en "Ver detalle".
 function textoModificado(fecha, antes) {
   if (!fecha) return '';
   const cuando = new Date(String(fecha).replace(' ', 'T')).toLocaleString('es-AR', {

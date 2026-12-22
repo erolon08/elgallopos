@@ -87,8 +87,6 @@ ensureColumn('ventas', 'nc_cae_vencimiento', 'TEXT');
 ensureColumn('ventas', 'nc_emitida_en', 'TEXT');
 ensureColumn('ventas', 'factura_emitida_en', 'TEXT');
 ensureColumn('ventas', 'reemplaza_venta_id', 'INTEGER');
-ensureColumn('ventas', 'forma_pago_modificada_en', 'TEXT');
-ensureColumn('ventas', 'forma_pago_anterior', 'TEXT');
 ensureColumn('venta_items', 'cerrajero_modificado_en', 'TEXT');
 ensureColumn('venta_items', 'cerrajero_anterior', 'TEXT');
 ensureColumn('caja_movimientos', 'cc_movimiento_id', 'INTEGER');

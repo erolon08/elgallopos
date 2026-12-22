@@ -415,9 +415,6 @@ CREATE TABLE IF NOT EXISTS ventas (
   -- Venta "Eventual" ya cobrada que esta reemplaza al pasarla a factura con
   -- cambios (precio/productos): al cobrar esta, aquella se anula sola.
   reemplaza_venta_id INTEGER,
-  -- Último cambio de forma de pago desde "Ver detalle": cuándo y cómo era antes.
-  forma_pago_modificada_en TEXT,
-  forma_pago_anterior TEXT,
   creado_en TEXT NOT NULL DEFAULT (datetime('now','localtime')),
   cobrado_en TEXT
 );
