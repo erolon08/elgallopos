@@ -415,6 +415,9 @@ CREATE TABLE IF NOT EXISTS ventas (
   -- Venta "Eventual" ya cobrada que esta reemplaza al pasarla a factura con
   -- cambios (precio/productos): al cobrar esta, aquella se anula sola.
   reemplaza_venta_id INTEGER,
+  -- Último cambio de forma de pago desde "Ver detalle": cuándo y cómo era antes.
+  forma_pago_modificada_en TEXT,
+  forma_pago_anterior TEXT,
   creado_en TEXT NOT NULL DEFAULT (datetime('now','localtime')),
   cobrado_en TEXT
 );
@@ -436,6 +439,9 @@ CREATE TABLE IF NOT EXISTS venta_items (
   monto_mano_obra REAL,
   cerrajero_id INTEGER REFERENCES cerrajeros(id),
   pila_producto_id INTEGER REFERENCES productos(id), -- solo familias con pregunta_pila=1: qué pila se usó
+  -- Último cambio del cerrajero desde "Ver detalle": cuándo y quién estaba antes.
+  cerrajero_modificado_en TEXT,
+  cerrajero_anterior TEXT,
   creado_en TEXT NOT NULL DEFAULT (datetime('now','localtime'))
 );
 CREATE INDEX IF NOT EXISTS idx_ventaitems_venta ON venta_items(venta_id);

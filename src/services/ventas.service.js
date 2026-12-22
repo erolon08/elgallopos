@@ -1008,7 +1008,12 @@ const cambiarFormaPago = db.transaction((id, { pagos, usuario_id, terminal } = {
   });
 
   const formaPagoResumen = pagos.length > 1 ? 'Pago combinado' : pagos[0].forma_pago;
-  db.prepare('UPDATE ventas SET forma_pago = ?, cta_cte_saldo_pendiente = ? WHERE id = ?').run(formaPagoResumen, ctaCteNueva, id);
+  // Queda anotado cuándo se cambió y cómo estaba antes (se ve en "Ver detalle").
+  const textoPagos = (lista) =>
+    lista.map((p) => `${p.forma_pago}${p.marca ? ' (' + p.marca + ')' : ''}: $${Math.round(Number(p.monto) || 0).toLocaleString('es-AR')}`).join(', ');
+  db.prepare(
+    `UPDATE ventas SET forma_pago = ?, cta_cte_saldo_pendiente = ?, forma_pago_anterior = ?, forma_pago_modificada_en = datetime('now','localtime') WHERE id = ?`
+  ).run(formaPagoResumen, ctaCteNueva, textoPagos(pagosViejos), id);
   return obtener(id);
 });
 
@@ -1033,9 +1038,19 @@ async function qrArca(id) {
   return { url, imagen: await QRCode.toDataURL(url, { margin: 1, width: 300 }) };
 }
 
+// Cambia el cerrajero de una línea (desde "Ver detalle") y deja anotado
+// cuándo se cambió y quién estaba antes, para que se vea en el detalle.
 function actualizarCerrajeroLinea(venta_item_id, cerrajero_id) {
-  const info = db.prepare('UPDATE venta_items SET cerrajero_id = ? WHERE id = ?').run(cerrajero_id || null, venta_item_id);
-  return info.changes > 0;
+  const actual = db
+    .prepare('SELECT vi.cerrajero_id, c.nombre AS cerrajero_nombre FROM venta_items vi LEFT JOIN cerrajeros c ON c.id = vi.cerrajero_id WHERE vi.id = ?')
+    .get(venta_item_id);
+  if (!actual) return false;
+  const nuevo = Number(cerrajero_id) || null;
+  if ((actual.cerrajero_id || null) === nuevo) return true; // no cambió nada
+  db.prepare(
+    `UPDATE venta_items SET cerrajero_id = ?, cerrajero_anterior = ?, cerrajero_modificado_en = datetime('now','localtime') WHERE id = ?`
+  ).run(nuevo, actual.cerrajero_nombre || 'Sin asignar', venta_item_id);
+  return true;
 }
 
 module.exports = {

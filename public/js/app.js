@@ -8224,9 +8224,11 @@ async function verDetalleVenta(id) {
   document.getElementById('detalleVentaTitulo').textContent = `Venta N° ${venta.numero}`;
   const filasItems = venta.items
     .map((it) => {
-      const cerrajeroCelda = esSoloConsulta
-        ? (cerrajerosCache.find((c) => c.id === it.cerrajero_id) || {}).nombre || 'Sin asignar'
-        : `<select onchange="cambiarCerrajeroItemDetalle(${it.id}, this.value)">${opcionesCerrajero(it.cerrajero_id)}</select>`;
+      const cerrajeroCelda =
+        (esSoloConsulta
+          ? it.cerrajero_nombre || (cerrajerosCache.find((c) => c.id === it.cerrajero_id) || {}).nombre || 'Sin asignar'
+          : `<select onchange="cambiarCerrajeroItemDetalle(${it.id}, this.value)">${opcionesCerrajero(it.cerrajero_id)}</select>`) +
+        textoModificado(it.cerrajero_modificado_en, it.cerrajero_anterior);
       return `
     <tr>
       <td>${it.producto_codigo || '—'}</td><td>${it.cantidad}</td><td>${it.descripcion}</td>
@@ -8256,7 +8258,7 @@ async function verDetalleVenta(id) {
     ${notaCreditoHtml}
     ${motivoAnulacionHtml}
     <div class="table-wrap"><table class="tabla-venta-detalle"><thead><tr><th>Código</th><th>Cant.</th><th>Descripción</th><th>Cerrajero</th><th>Precio</th><th>Subtotal</th></tr></thead><tbody>${filasItems}</tbody></table></div>
-    <p style="margin-top:10px"><b>Pagos:</b> ${pagosTxt}</p>
+    <p style="margin-top:10px"><b>Pagos:</b> ${pagosTxt}${textoModificado(venta.forma_pago_modificada_en, venta.forma_pago_anterior)}</p>
     ${puedeCambiarPago ? '<div id="detPagoEditor"></div>' : ''}
     <p><b>Total: $ ${money.format(venta.total)}</b></p>
   `;
@@ -8274,12 +8276,33 @@ function closeDetalleVenta() {
   document.getElementById('detalleVentaModal').classList.remove('open');
   cargarVentasHistorial();
 }
+// "modificado el 21/12/2026 10:35 (antes: RAMON)" debajo de lo que se
+// cambió en "Ver detalle" (cerrajero de una línea, forma de pago).
+function textoModificado(fecha, antes) {
+  if (!fecha) return '';
+  const cuando = new Date(String(fecha).replace(' ', 'T')).toLocaleString('es-AR', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  });
+  return `<div class="small" style="color:var(--muted);margin-top:2px">modificado el ${escapeHtml(cuando)}${antes ? ` (antes: ${escapeHtml(antes)})` : ''}</div>`;
+}
+
 async function cambiarCerrajeroItemDetalle(itemId, cerrajeroId) {
-  await fetch(`/api/ventas/items/${itemId}/cerrajero`, {
+  const res = await fetch(`/api/ventas/items/${itemId}/cerrajero`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ cerrajero_id: cerrajeroId || null }),
   });
+  if (!res.ok) {
+    alert('No se pudo cambiar el cerrajero.');
+    return;
+  }
+  // Se vuelve a mostrar el detalle para que se vea "modificado el ...".
+  if (ventaDetalleActual) verDetalleVenta(ventaDetalleActual.id);
 }
 // Editor de forma de pago dentro del detalle de venta (solo Eventual).
 // Variables propias (detPago*) para no pisar las del cobro en curso
