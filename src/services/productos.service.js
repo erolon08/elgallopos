@@ -86,6 +86,24 @@ function listar({ q, familia_id, proveedor_id, stock, incompletos, favorito, es_
   return rows;
 }
 
+// Para la consulta de precios del celular (/celular): lo justo para mostrar,
+// sin el costo ni el margen. Sin texto de búsqueda, los de la botonera.
+function listarPrecios({ q } = {}) {
+  const texto = String(q || '').trim();
+  return listar(texto ? { q: texto } : { favorito: 'true' }).map((p) => ({
+    id: p.id,
+    codigo: p.codigo,
+    descripcion: p.descripcion,
+    familia: p.familia,
+    precio_final: p.precio_final,
+    precio_debito: p.precio_debito,
+    precio_efectivo: p.precio_efectivo,
+    stock_actual: p.stock_actual,
+    es_servicio: !!p.usa_mano_obra,
+    precio_unico: !!p.usa_precio_rendicion,
+  }));
+}
+
 const ESTADO_STOCK_LABEL = { sin_stock: 'Sin stock', reponer: 'Reponer', correcto: 'Correcto' };
 
 // Un renglón por producto con los mismos filtros que la pantalla Productos
@@ -435,6 +453,7 @@ const guardarOrdenBotonera = db.transaction((idsEnOrden) => {
 module.exports = {
   exportarFilas,
   listar,
+  listarPrecios,
   obtener,
   crear,
   actualizar,

@@ -2,11 +2,20 @@ const express = require('express');
 const authService = require('../services/auth.service');
 const resetService = require('../services/reset.service');
 const backupService = require('../services/backup.service');
+const accesoCelularService = require('../services/acceso-celular.service');
 const { emitSistemaReseteado } = require('../sockets');
 
 const router = express.Router();
 
 const FRASE_CONFIRMACION = 'BORRAR TODO';
+
+router.get('/acceso-celular', async (req, res) => {
+  try {
+    res.json(await accesoCelularService.direcciones(process.env.PORT || 3000));
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
 
 router.get('/backup/estado', (req, res) => {
   res.json(backupService.estado());

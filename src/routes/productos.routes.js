@@ -54,6 +54,11 @@ router.get('/exportar', (req, res) => {
   res.send(buffer);
 });
 
+// Consulta de precios desde el celular (public/celular).
+router.get('/precios', (req, res) => {
+  res.json(productosService.listarPrecios({ q: req.query.q }));
+});
+
 router.get('/:id', (req, res) => {
   const producto = productosService.obtener(Number(req.params.id));
   if (!producto) return res.status(404).json({ error: 'Producto no encontrado' });

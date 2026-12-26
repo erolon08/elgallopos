@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Precios — El Gallo</title>
+<!-- Consulta de precios para el celular: una sola página, sin depender de
+     app.js. Pide /api/productos/precios (sin costo ni margen). Se puede
+     dejar como ícono en el celular (manifest + íconos). -->
+<link rel="manifest" href="/celular/manifest.webmanifest">
+<link rel="icon" type="image/png" href="/favicon.png">
+<link rel="apple-touch-icon" href="/img/app-180.png">
+<meta name="theme-color" content="#200e0e">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="El Gallo">
+<style>
+:root{--rojo:#e31c23;--negro:#200e0e;--tinta:#2e191a;--fondo:#f0d5d6;--tarjeta:#fbf3f3;--linea:#e0a3a5;--apagado:#764c4d}
+*{box-sizing:border-box}
+body{margin:0;background:var(--fondo);color:var(--tinta);font-family:Inter,"Segoe UI",Roboto,Arial,sans-serif;-webkit-text-size-adjust:100%}
+header{position:sticky;top:0;z-index:5;background:var(--negro);color:#fff;padding:calc(10px + env(safe-area-inset-top)) 14px 12px}
+.marca{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+.marca img{width:36px;height:36px;object-fit:contain}
+.marca h1{font-size:18px;margin:0;flex:1}
+.marca a{color:#fff;background:#4a2a2a;border-radius:8px;padding:10px 12px;font-size:14px;font-weight:600;text-decoration:none;white-space:nowrap}
+.buscador{position:relative}
+.buscador input{width:100%;font:inherit;font-size:18px;padding:14px 48px 14px 14px;border:0;border-radius:10px;background:#fff;color:var(--tinta)}
+.buscador input:focus{outline:3px solid var(--rojo)}
+.buscador input::-webkit-search-cancel-button{display:none}
+#borrar{position:absolute;right:2px;top:50%;transform:translateY(-50%);width:44px;height:44px;border:0;background:none;font-size:20px;color:var(--apagado)}
+main{padding:12px 14px calc(24px + env(safe-area-inset-bottom));max-width:640px;margin:auto}
+.aviso{color:var(--apagado);font-size:14px;margin:4px 2px 10px}
+.prod{background:var(--tarjeta);border:1px solid var(--linea);border-radius:12px;padding:12px;margin-bottom:10px}
+.nombre{font-size:16px;font-weight:600;line-height:1.3;overflow-wrap:anywhere}
+.datos{display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:4px;font-size:13px;color:var(--apagado)}
+.datos b{color:var(--rojo)}
+.sin-stock{color:#a71117;font-weight:700}
+.precios{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px}
+.precios.uno{grid-template-columns:1fr}
+.precios div{background:#fff;border-radius:8px;padding:8px 4px;text-align:center;min-width:0}
+.precios span{display:block;font-size:12px;color:var(--apagado)}
+.precios strong{display:block;font-size:clamp(14px,4vw,22px);font-variant-numeric:tabular-nums;white-space:nowrap}
+.nota{margin-top:8px;font-size:14px;color:var(--apagado)}
+.error{background:#fff;border-left:4px solid var(--rojo);border-radius:8px;padding:12px}
+.error button{margin-top:10px;font:inherit;font-weight:600;border:0;border-radius:8px;background:var(--rojo);color:#fff;padding:12px 18px}
+details{margin-top:18px;font-size:14px;color:var(--apagado)}
+summary{padding:10px 0;font-weight:600}
+details p{margin:6px 0;line-height:1.5}
+/* Ya abierto desde el ícono: no hace falta explicar cómo ponerlo */
+@media (display-mode:standalone){details{display:none}}
+</style>
+</head>
+<body>
+<header>
+  <div class="marca">
+    <img src="/img/logo-badge.png" alt="">
+    <h1>Precios</h1>
+    <a href="/">Abrir el sistema</a>
+  </div>
+  <div class="buscador">
+    <input id="buscar" type="search" placeholder="Código o descripción" aria-label="Buscar un producto" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search">
+    <button id="borrar" aria-label="Borrar la búsqueda" hidden>✕</button>
+  </div>
+</header>
+<main>
+  <p class="aviso" id="aviso" aria-live="polite">Cargando…</p>
+  <div id="lista"></div>
+  <details>
+    <summary>¿Cómo lo dejo como ícono en el celular?</summary>
+    <p><b>Android (Chrome):</b> tocá los tres puntitos ⋮ de arriba y después «Agregar a la pantalla principal».</p>
+    <p><b>iPhone (Safari):</b> tocá el botón Compartir y después «Agregar a inicio».</p>
+  </details>
+</main>
+<script>
+const buscar = document.getElementById('buscar');
+const borrar = document.getElementById('borrar');
+const aviso = document.getElementById('aviso');
+const lista = document.getElementById('lista');
+const plata = (n) => '$' + Math.round(Number(n) || 0).toLocaleString('es-AR');
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';');
+
+function precios(p) {
+  if (p.es_servicio) return '<p class="nota">Es un servicio: el precio se calcula en Venta, según la mano de obra.</p>';
+  if (!p.precio_final) return '<p class="nota">No tiene precio cargado.</p>';
+  if (p.precio_unico) return `<div class="precios uno"><div><span>Precio</span><strong>${plata(p.precio_final)}</strong></div></div>`;
+  return `<div class="precios">
+    <div><span>Final</span><strong>${plata(p.precio_final)}</strong></div>
+    <div><span>Débito / Transf.</span><strong>${plata(p.precio_debito)}</strong></div>
+    <div><span>Efectivo</span><strong>${plata(p.precio_efectivo)}</strong></div>
+  </div>`;
+}
+function stock(p) {
+  if (p.es_servicio) return '';
+  return p.stock_actual > 0 ? `<span>Stock: ${Number(p.stock_actual).toLocaleString('es-AR')}</span>` : '<span class="sin-stock">Sin stock</span>';
+}
+
+// Si se sigue escribiendo, se corta el pedido anterior: una respuesta vieja
+// que llega tarde no tiene que pisar a la nueva.
+let pedido = null;
+async function cargar() {
+  if (pedido) pedido.abort();
+  const este = (pedido = new AbortController());
+  const limite = setTimeout(() => este.abort('tiempo'), 12000);
+  const q = buscar.value.trim();
+  borrar.hidden = !buscar.value;
+  try {
+    const res = await fetch('/api/productos/precios?q=' + encodeURIComponent(q), { signal: este.signal });
+    if (!res.ok) throw new Error('respuesta ' + res.status);
+    const filas = await res.json();
+    if (este !== pedido) return;
+    aviso.textContent = q
+      ? filas.length === 0
+        ? `No hay productos que coincidan con «${q}».`
+        : filas.length >= 20
+          ? 'Se muestran los primeros 20. Escribí algo más para achicar la lista.'
+          : ''
+      : filas.length
+        ? 'Escribí para buscar. Abajo están los de la botonera.'
+        : 'Escribí el código o parte del nombre para buscar.';
+    lista.innerHTML = filas
+      .map((p) => `<article class="prod"><div class="nombre">${esc(p.descripcion)}</div><div class="datos"><b>${esc(p.codigo)}</b><span>${esc(p.familia)}</span>${stock(p)}</div>${precios(p)}</article>`)
+      .join('');
+  } catch (err) {
+    if (este !== pedido) return; // la reemplazó una búsqueda más nueva
+    aviso.textContent = '';
+    lista.innerHTML = '<div class="error"><b>No se pudo conectar con la PC del local.</b><br>Fijate que la PC esté prendida y que el celular tenga Tailscale conectado, o que esté en el WiFi del local.<br><button onclick="cargar()">Reintentar</button></div>';
+  } finally {
+    clearTimeout(limite);
+  }
+}
+let espera = null;
+buscar.addEventListener('input', () => {
+  borrar.hidden = !buscar.value;
+  clearTimeout(espera);
+  espera = setTimeout(cargar, 250);
+});
+buscar.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') {
+    clearTimeout(espera);
+    cargar();
+    buscar.blur(); // baja el teclado para ver los resultados
+  }
+});
+borrar.addEventListener('click', () => {
+  buscar.value = '';
+  cargar();
+  buscar.focus();
+});
+// Al volver a la app después de un rato, precios al día.
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) cargar();
+});
+cargar();
+</script>
+</body>
+</html>

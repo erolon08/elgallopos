@@ -341,7 +341,91 @@ tr.row-selectable{cursor:pointer} tr.row-selectable:hover{background:var(--tint)
 .ticket-a4 .a4-firmas{display:flex;gap:28px;margin-top:auto;padding-top:46px}
 .ticket-a4 .a4-firma{flex:1;border-top:1px solid #000;padding-top:3px;text-align:center;color:#111;font-size:11px}
 
+/* ============================================================
+   Celular: el mismo sistema en una pantalla angosta. Todo va dentro de
+   esta regla (o es display:none fuera de ella), así en las PC no cambia
+   nada. "screen": al imprimir desde el celular valen las reglas de
+   impresión de siempre.
+   ============================================================ */
+.acceso-celular{display:flex;flex-wrap:wrap;gap:14px}
+.acceso-celular>div{border:1px solid var(--line);border-radius:10px;padding:12px;text-align:center;flex:1 1 220px;max-width:320px}
+.acceso-celular img{display:block;width:190px;height:190px;margin:8px auto;background:#fff;border-radius:6px}
+.btn-menu,.menu-fondo,.solo-celular{display:none}
+@media screen and (max-width:760px){
+  .app{display:block}
+  .main{width:100%}
+  /* Menú escondido a la izquierda; entra al tocar ☰ */
+  .sidebar{position:fixed;left:0;top:0;bottom:0;width:270px;max-width:84vw;height:auto;z-index:1050;transform:translateX(-102%);visibility:hidden;transition:transform .2s ease,visibility .2s}
+  body.menu-abierto .sidebar{transform:none;visibility:visible;box-shadow:0 0 40px rgba(0,0,0,.5)}
+  body.menu-abierto{overflow:hidden}
+  .menu-fondo{position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:1040}
+  body.menu-abierto .menu-fondo{display:block}
+  .nav button{padding:13px 12px;font-size:16px}
+  .nav-precios{display:block;color:#ddd;text-decoration:none;padding:13px 12px;font-size:16px;border-top:1px solid #444;margin-top:8px}
+  .btn-menu{display:flex;align-items:center;justify-content:center;width:44px;height:44px;margin-right:8px;border:0;border-radius:8px;background:var(--red);color:#fff;font-size:22px;line-height:1;flex-shrink:0}
+  .topbar,.main.venta-compacta .topbar{display:flex;height:56px;padding:0 10px;justify-content:flex-start}
+  .topbar h2{font-size:18px;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .topbar .badge{font-size:10px;padding:4px 8px;white-space:nowrap}
+  .content,.main.venta-compacta .content{padding:10px}
+  .card{padding:12px}
+  .section-title{flex-wrap:wrap;gap:8px}
+  .section-title .toolbar{width:100%}
+  .btn{padding:11px 13px}
+
+  /* Formularios: de a dos por renglón si entran, si no uno abajo del otro.
+     Letra de 16px: con menos, el iPhone hace zoom solo al tocar el campo. */
+  .toolbar .field{flex:1 1 140px;min-width:0;max-width:none!important}
+  .field input:not([type=checkbox]):not([type=radio]),.field select,.field textarea{width:100%!important;min-width:0;font-size:16px}
+  .toolbar>input,.toolbar>select{flex:1 1 130px!important;min-width:0;font-size:16px}
+  .g2,.g3,.two-col-form{grid-template-columns:minmax(0,1fr)}
+  .combinado-row{grid-template-columns:1fr 1fr}
+  .screen .grid{grid-template-columns:minmax(0,1fr)}
+  .screen .dash-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .chart-mensual{max-width:100%}
+  .comp-monto{width:auto} .comp-cant{width:auto}
+  /* Las tablas anchas se corren con el dedo adentro de su recuadro */
+  .table-wrap{-webkit-overflow-scrolling:touch;max-width:100%}
+  /* Los botones de cada fila en un solo renglón: si se apilan, la fila queda altísima */
+  .table-wrap td:last-child:not([colspan]){white-space:nowrap}
+
+  .modal{padding:8px;align-items:flex-start}
+  .modal-box{max-height:calc(100vh - 16px);max-height:calc(100dvh - 16px);padding:14px}
+
+  /* Ingreso */
+  .login-screen{align-items:flex-start;overflow:auto;padding:14px}
+  .login-panel{padding:18px;border-radius:16px;margin:auto 0}
+  .login-head{gap:12px;margin-bottom:16px} .login-head .mark{width:54px;height:54px}
+  .login-head h1{font-size:22px} .login-head p{font-size:13px}
+  .login-roles{grid-template-columns:1fr 1fr;gap:10px}
+  .login-role{padding:12px 8px} .login-role .icon{font-size:26px} .login-role p{display:none} .login-role h3{margin:4px 0 0}
+
+  /* Venta: todo uno abajo del otro, sin alto fijo */
+  .sale-shell{height:auto!important}
+  .sale-layout{display:flex;flex-direction:column}
+  .sale-card{overflow:visible}
+  .sale-card .field label{font-size:12px}
+  .sale-card select,.sale-card .btn{font-size:14px;padding:9px 10px}
+  .search-big input{font-size:16px;padding:10px;min-width:0}
+  .search-result-item{padding:12px;font-size:14px}
+  .sale-table-wrap table th,.sale-table-wrap table td{font-size:13px;padding:6px}
+  .sale-table-wrap table input,.sale-table-wrap table select{font-size:14px;padding:6px 4px;min-width:52px}
+  .line-price-choice button{font-size:13px;padding:5px 9px}
+  .botonera-tabs button{font-size:12px;padding:7px 12px}
+  .botonera-grid{max-height:320px}
+  .botonera-btn{padding:9px 8px} .botonera-btn b,.botonera-btn span,.botonera-btn small{font-size:12px}
+  .sale-footer{padding:10px;gap:8px}
+  .sale-footer .field{flex:1 1 90px;max-width:none!important}
+  .sale-footer .field label{font-size:12px!important}
+  .sale-footer select{flex:1 1 130px;max-width:none;font-size:16px;padding:9px 8px!important}
+  .sale-footer .field select,.sale-footer .field input{flex:none;height:42px;border-radius:7px;font-size:16px!important}
+  .sale-footer-total{flex:1 1 100%;padding:8px}
+  .sale-footer button{flex:1 1 45%;font-size:14px;padding:11px 8px}
+  /* En el celular no hay teclas F */
+  .key,.sale-footer-hint,.sale-footer button br{display:none!important}
+}
+
 @media print{
+  .menu-fondo{display:none!important}
   .sidebar,.topbar,.no-print,.modal{display:none!important}
   .app{display:block}
   .content{padding:0}

@@ -24,7 +24,41 @@ document.querySelectorAll('.nav button[data-screen]').forEach((b) =>
 
 let ultimaPantallaAntesDelTicket = 'venta';
 
+// Configuración → "Usar en el celular": un QR por cada dirección de esta PC
+// a la que puede llegar un celular (Tailscale primero, después el WiFi).
+async function cargarAccesoCelular() {
+  const cont = document.getElementById('accesoCelular');
+  let lista = [];
+  try {
+    const res = await fetch('/api/sistema/acceso-celular');
+    if (res.ok) lista = await res.json();
+  } catch {
+    // sin conexión: queda el aviso de abajo
+  }
+  const tarjetas = lista.map((d) => `
+    <div>
+      <b>${d.tipo === 'tailscale' ? '🌎 Desde cualquier lado' : '📶 Con el WiFi del local'}</b>
+      <img src="${d.qr}" alt="Código QR de ${escapeHtml(d.url)}">
+      <div class="small" style="word-break:break-all">${escapeHtml(d.url)}</div>
+      <div class="small" style="margin-top:4px">${d.tipo === 'tailscale' ? 'El celular tiene que tener Tailscale instalado y conectado.' : 'El celular tiene que estar conectado al WiFi del local.'}</div>
+    </div>`);
+  if (!lista.some((d) => d.tipo === 'tailscale')) {
+    tarjetas.unshift('<div><b>🌎 Desde cualquier lado</b><p class="small">En la PC donde corre el sistema no se encontró Tailscale conectado. Fijate que el ícono al lado del reloj diga "Connected" y volvé a entrar a esta pantalla.</p></div>');
+  }
+  cont.innerHTML = tarjetas.join('');
+}
+
+// Menú lateral en el celular: escondido, se abre con ☰ (en la PC está
+// siempre a la vista y esto no hace nada: ver styles.css, "Celular").
+function abrirMenuCelular() {
+  document.body.classList.add('menu-abierto');
+}
+function cerrarMenuCelular() {
+  document.body.classList.remove('menu-abierto');
+}
+
 function showScreen(id) {
+  cerrarMenuCelular();
   const actualActiva = document.querySelector('.screen.active');
   if (actualActiva && actualActiva.id !== 'ticket-screen' && id === 'ticket-screen') {
     ultimaPantallaAntesDelTicket = actualActiva.id;
@@ -38,7 +72,7 @@ function showScreen(id) {
   document.querySelector('.main').classList.toggle('venta-compacta', id === 'venta');
   if (id === 'dashboard') cargarDashboard();
   if (id === 'ranking') cargarRanking();
-  if (id === 'configuracion') { cargarCerrajerosAdmin(); cargarConfiguracion(); cargarUsuariosClaves(); cargarBackupEstado(); }
+  if (id === 'configuracion') { cargarCerrajerosAdmin(); cargarConfiguracion(); cargarUsuariosClaves(); cargarBackupEstado(); cargarAccesoCelular(); }
   if (id === 'productos') cargarProductos();
   if (id === 'familias') cargarFamiliasTabla();
   if (id === 'clientes') cargarClientes();

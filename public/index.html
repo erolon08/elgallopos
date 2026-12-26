@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>EL GALLO POS</title>
 <link rel="icon" type="image/png" href="/favicon.png">
+<link rel="apple-touch-icon" href="/img/app-180.png">
+<meta name="theme-color" content="#200e0e">
 <link rel="stylesheet" href="/css/styles.css?v=3">
 <script>
 (function () {
@@ -34,6 +36,8 @@
 </div>
 
 <div class="app">
+  <!-- Solo en el celular: fondo oscuro detrás del menú abierto (se toca para cerrarlo) -->
+  <div class="menu-fondo" onclick="cerrarMenuCelular()"></div>
   <aside class="sidebar">
     <div class="brand">
       <img src="/img/logo-badge.png" class="brand-logo" alt="El Gallo">
@@ -77,10 +81,12 @@
       <button data-screen="ranking">🏆 Ranking</button>
       <button data-screen="resumen">🗒️ Resumen</button>
       <button data-screen="configuracion">⚙️ Configuración</button>
+      <a class="solo-celular nav-precios" href="/celular/">🔎 Consulta de precios</a>
     </div>
   </aside>
   <main class="main">
     <header class="topbar">
+      <button class="btn-menu" onclick="abrirMenuCelular()" aria-label="Abrir el menú">☰</button>
       <h2 id="screenTitle">Dashboard</h2>
       <div class="top-actions"><span class="badge red">LAN conectada</span></div>
     </header>
@@ -956,6 +962,12 @@
             <button class="btn primary" onclick="guardarTelefonoRecuperacionConfig()">Guardar</button>
           </div>
           <div class="notice" style="margin-top:10px">Si se olvida la clave del ADMIN, desde la pantalla de login se puede pedir un código que se manda por WhatsApp a este número.</div>
+        </div>
+
+        <div class="card" style="margin-bottom:14px">
+          <div class="section-title"><h3>📱 Usar en el celular</h3></div>
+          <p style="margin:0 0 10px">Apuntá la cámara del celular al código y se abre la consulta de precios. Desde ahí también se entra al sistema completo.</p>
+          <div id="accesoCelular" class="acceso-celular"></div>
         </div>
 
         <div class="card" style="margin-bottom:14px">
