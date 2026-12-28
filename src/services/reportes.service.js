@@ -254,7 +254,7 @@ function pagoElectronico({ anio, mes, desde, hasta }) {
     .prepare(
       `SELECT COALESCE(SUM(vp.monto), 0) AS total
        FROM venta_pagos vp JOIN ventas v ON v.id = vp.venta_id
-       WHERE v.estado = 'cobrada' AND vp.forma_pago IN ('Transferencia', 'Débito', 'Crédito', 'QR') ${sql}`
+       WHERE v.estado = 'cobrada' AND vp.forma_pago IN ('Transferencia', 'Transferencia Urgencia', 'Débito', 'Crédito', 'QR') ${sql}`
     )
     .get(params).total;
 }
@@ -503,7 +503,7 @@ function dashboard({ anio, mes, desde, hasta, tipo_egreso, forma_pago }) {
   const fEfectivo = efectivo({ anio: anioUsado, mes, desde, hasta }) + cobrosCuentaCorrientePorFormas(['Efectivo'], { anio: anioUsado, mes, desde, hasta });
   const fPagoElectronico =
     pagoElectronico({ anio: anioUsado, mes, desde, hasta }) +
-    cobrosCuentaCorrientePorFormas(['Débito', 'Crédito', 'Transferencia', 'QR'], { anio: anioUsado, mes, desde, hasta });
+    cobrosCuentaCorrientePorFormas(['Débito', 'Crédito', 'Transferencia', 'Transferencia Urgencia', 'QR'], { anio: anioUsado, mes, desde, hasta });
   const fCheque = cheque({ anio: anioUsado, mes, desde, hasta }) + cobrosCuentaCorrientePorFormas(['Cheque'], { anio: anioUsado, mes, desde, hasta });
 
   // Facturación = exactamente la suma de los tres bolsillos donde entró la

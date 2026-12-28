@@ -333,7 +333,7 @@ function deshacerPagoDesdeCaja(caja_movimiento_id, opts = {}) {
 // con la forma vieja y un ingreso con la nueva (mismo criterio que
 // "cambiar forma de pago" de una venta), y el cobro del cliente queda con
 // la forma correcta.
-const FORMAS_PAGO_COBRO = ['Efectivo', 'Débito', 'Crédito', 'Transferencia', 'QR', 'Cheque'];
+const FORMAS_PAGO_COBRO = ['Efectivo', 'Débito', 'Crédito', 'Transferencia', 'Transferencia Urgencia', 'QR', 'Cheque'];
 const cambiarFormaPagoCobro = db.transaction((caja_movimiento_id, nuevaForma, { usuario_id, terminal } = {}) => {
   if (!FORMAS_PAGO_COBRO.includes(nuevaForma)) throw new Error('Elegí una forma de pago válida.');
   const mov = db.prepare('SELECT * FROM caja_movimientos WHERE id = ?').get(caja_movimiento_id);

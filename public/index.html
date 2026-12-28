@@ -115,6 +115,7 @@
               <option value="Débito">Débito</option>
               <option value="Crédito">Crédito</option>
               <option value="Transferencia">Transferencia</option>
+              <option value="Transferencia Urgencia">Transferencia Urgencia</option>
               <option value="QR">QR</option>
               <option value="Cheque">Cheque</option>
               <option value="Cuenta Corriente">Cuenta Corriente</option>
@@ -163,7 +164,7 @@
             <div class="field"><label>Monto</label><input id="gmMonto" type="number" step="any" value="0"></div>
             <div class="field"><label>Forma de pago</label>
               <select id="gmFormaPago">
-                <option>Efectivo</option><option>Débito</option><option>Crédito</option><option>Transferencia</option><option>QR</option><option>Cheque</option>
+                <option>Efectivo</option><option>Débito</option><option>Crédito</option><option>Transferencia</option><option>Transferencia Urgencia</option><option>QR</option><option>Cheque</option>
               </select>
             </div>
             <button class="btn primary" onclick="guardarGastoManualDashboard()">Guardar gasto</button>
@@ -516,6 +517,7 @@
                 <option value="Débito">Débito</option>
                 <option value="Crédito">Crédito</option>
                 <option value="Transferencia">Transferencia</option>
+                <option value="Transferencia Urgencia">Transferencia Urgencia</option>
                 <option value="QR">QR</option>
                 <option value="Cheque">Cheque</option>
                 <option value="Cuenta Corriente">Cuenta Corriente</option>
@@ -615,6 +617,7 @@
                 <option value="Débito">Débito</option>
                 <option value="Crédito">Crédito</option>
                 <option value="Transferencia">Transferencia</option>
+                <option value="Transferencia Urgencia">Transferencia Urgencia</option>
                 <option value="QR">QR</option>
                 <option value="Cheque">Cheque</option>
                 <option value="Cuenta Corriente">Cuenta Corriente</option>
@@ -1253,7 +1256,7 @@
     <p id="ccFormaPagoTexto" style="margin-top:0"></p>
     <div class="field"><label>Forma de pago correcta</label>
       <select id="ccFormaPagoNueva">
-        <option>Efectivo</option><option>Transferencia</option><option>Débito</option><option>Crédito</option><option>QR</option><option>Cheque</option>
+        <option>Efectivo</option><option>Transferencia</option><option>Transferencia Urgencia</option><option>Débito</option><option>Crédito</option><option>QR</option><option>Cheque</option>
       </select>
     </div>
     <div class="small" style="margin-top:8px">No cambia lo que debe el cliente ni a qué facturas se aplicó el pago: solo pasa la plata de una forma de pago a otra en la caja (queda un egreso con la forma anterior y un ingreso con la correcta).</div>
@@ -1432,6 +1435,7 @@
           <option value="Débito">Débito</option>
           <option value="Crédito">Crédito</option>
           <option value="Transferencia">Transferencia</option>
+          <option value="Transferencia Urgencia">Transferencia Urgencia</option>
           <option value="QR">QR</option>
           <option value="Cheque">Cheque</option>
           <option value="Cuenta Corriente">Cuenta Corriente</option>
@@ -1596,7 +1600,7 @@
         <label>Forma de pago</label>
         <select id="ctaCteFormaPago">
           <option>Efectivo</option>
-          <option>Transferencia</option>
+          <option>Transferencia</option><option>Transferencia Urgencia</option>
           <option>Débito</option>
           <option>Crédito</option>
           <option>Cheque</option>
@@ -1749,6 +1753,7 @@
         <div class="pay" onclick="elegirFormaPago('Efectivo')"><span>F1 &nbsp; EFECTIVO</span><span>▸</span></div>
         <div class="pay" onclick="elegirFormaPago('Débito')"><span>F2 &nbsp; DÉBITO</span><span>▸</span></div>
         <div class="pay" onclick="elegirFormaPago('Transferencia')"><span>F3 &nbsp; TRANSFERENCIA</span><span>▸</span></div>
+        <div class="pay" onclick="elegirFormaPago('Transferencia Urgencia')"><span>U &nbsp; TRANSFERENCIA URGENCIA</span><span>▸</span></div>
         <div class="pay" onclick="elegirFormaPago('Crédito')"><span>F4 &nbsp; CRÉDITO</span><span>▸</span></div>
         <div class="pay" onclick="elegirFormaPago('QR')"><span>F5 &nbsp; QR</span><span>▸</span></div>
         <div class="pay" onclick="elegirFormaPago('Cuenta Corriente')"><span>F6 &nbsp; CUENTA CORRIENTE</span><span>▸</span></div>

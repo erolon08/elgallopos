@@ -6849,7 +6849,7 @@ function elegirFormaPago(forma) {
     ];
     renderCombinado();
   } else {
-    // Transferencia | Cheque | Canje | Cuenta Corriente
+    // Transferencia | Transferencia Urgencia | Cheque | Canje | Cuenta Corriente
     document.getElementById('cobroPasoMetodos').style.display = 'none';
     document.getElementById('cobroPasoSimple').style.display = 'block';
     const btnConfirmar = document.getElementById('btnConfirmarSimple');
@@ -6907,7 +6907,7 @@ function renderCombinado() {
     row.innerHTML = `
       <div class="field"><label>Forma</label>
         <select onchange="filasCombinado[${i}].forma_pago=this.value">
-          ${['Efectivo', 'Débito', 'Crédito', 'Transferencia', 'QR', 'Cheque', 'Canje', 'Cuenta Corriente']
+          ${['Efectivo', 'Débito', 'Crédito', 'Transferencia', 'Transferencia Urgencia', 'QR', 'Cheque', 'Canje', 'Cuenta Corriente']
             .map((fp) => `<option value="${fp}" ${fp === f.forma_pago ? 'selected' : ''}>${fp}</option>`)
             .join('')}
         </select>
@@ -6979,6 +6979,13 @@ document.addEventListener('keydown', (e) => {
       if (teclas[e.key]) {
         e.preventDefault();
         elegirFormaPago(teclas[e.key]);
+        return;
+      }
+      // Con la letra U y no con F10: F10 es la que abre el cobro, y apretada
+      // dos veces la elegiría sin querer.
+      if (e.key.toLowerCase() === 'u' && !e.ctrlKey && !e.altKey && !e.metaKey) {
+        e.preventDefault();
+        elegirFormaPago('Transferencia Urgencia');
         return;
       }
     }
@@ -8341,7 +8348,7 @@ async function cambiarCerrajeroItemDetalle(itemId, cerrajeroId) {
 // Editor de forma de pago dentro del detalle de venta (solo Eventual).
 // Variables propias (detPago*) para no pisar las del cobro en curso
 // (filasCombinado, ventaEnCobroTotal).
-const FORMAS_PAGO_DETALLE = ['Efectivo', 'Débito', 'Crédito', 'Transferencia', 'QR', 'Cheque', 'Canje', 'Cuenta Corriente'];
+const FORMAS_PAGO_DETALLE = ['Efectivo', 'Débito', 'Crédito', 'Transferencia', 'Transferencia Urgencia', 'QR', 'Cheque', 'Canje', 'Cuenta Corriente'];
 let detPagoFilas = [];
 function renderDetPagoEditor() {
   const cont = document.getElementById('detPagoEditor');
