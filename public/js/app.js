@@ -2517,6 +2517,7 @@ function construirCierreA4Html(t) {
   });
   const totalCtaCteCobrada = Object.values(porFormaCtaCte).reduce((a, b) => a + b, 0);
   const filasCtaCte = Object.entries(porFormaCtaCte)
+    .filter(([, monto]) => monto !== 0)
     .map(([fp, monto]) => `<tr><td>${fp}</td><td class="a4-num">$${money.format(monto)}</td></tr>`)
     .join('');
 
@@ -2528,8 +2529,8 @@ function construirCierreA4Html(t) {
   const ingresosMov = movimientosSueltos.filter((m) => m.tipo === 'ingreso');
   const totalEgresosMov = egresosMov.reduce((a, m) => a + m.monto, 0);
   const totalIngresosMov = ingresosMov.reduce((a, m) => a + m.monto, 0);
-  const filasEgresosMov = egresosMov.map((m) => `<tr><td>${m.concepto || m.categoria}</td><td class="a4-num">$${money.format(m.monto)}</td></tr>`).join('');
-  const filasIngresosMov = ingresosMov.map((m) => `<tr><td>${m.concepto || m.categoria}</td><td class="a4-num">$${money.format(m.monto)}</td></tr>`).join('');
+  const filasEgresosMov = egresosMov.map((m) => `<tr><td>${escapeHtml(m.concepto || m.categoria)}</td><td class="a4-num">$${money.format(m.monto)}</td></tr>`).join('');
+  const filasIngresosMov = ingresosMov.map((m) => `<tr><td>${escapeHtml(m.concepto || m.categoria)}</td><td class="a4-num">$${money.format(m.monto)}</td></tr>`).join('');
 
   // Suma todos los envíos a caja fuerte del turno, no solo el automático del
   // cierre: también puede haber traslados cargados a mano durante el turno
@@ -2539,59 +2540,49 @@ function construirCierreA4Html(t) {
   const diferencia = t.diferencia || 0;
   const estadoDif = Math.abs(diferencia) < 1 ? 'CAJA EXACTA' : diferencia > 0 ? 'SOBRANTE' : 'FALTANTE';
 
+  // En 24 h: con el formato por defecto las 20:14 pueden salir como "08:14".
+  const fechaHora = (f) =>
+    new Date(f).toLocaleString('es-AR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
+  const plata = (n) => `${Number(n) < 0 ? '-' : ''}$${money.format(Math.abs(Number(n) || 0))}`;
+  // Un bloque de la hoja: título, renglones y total en la misma tabla.
+  const bloque = (titulo, filas, vacio, etiquetaTotal, total, clase) => `
+    <table class="cierre-bloque ${clase}">
+      <thead><tr><th colspan="2">${titulo}</th></tr></thead>
+      <tbody>${filas || `<tr><td colspan="2">${vacio}</td></tr>`}</tbody>
+      <tfoot><tr><td>${etiquetaTotal}</td><td class="a4-num">${plata(total)}</td></tr></tfoot>
+    </table>`;
+
+  // Pensada para leerse impresa en blanco y negro: todo en texto negro (el
+  // navegador no imprime los fondos de color, y el texto blanco que iba
+  // encima salía gris clarito), letra grande, y lo que entró al lado de lo
+  // que salió, para que entre en una hoja sin tener que achicarla.
   return `
-    <div class="a4-top" style="grid-template-columns:auto 1fr">
-      <div style="border:1px solid #000;padding:10px 18px;font-weight:800;font-size:15px;text-align:center;white-space:nowrap">CIERRE DE CAJA</div>
-      <div class="a4-doc-info">
-        <div class="a4-doc-numero">Turno N° ${t.numero}</div>
-        <div>Terminal: ${t.terminal}</div>
+    <div class="a4-cierre">
+      <div class="cierre-encabezado">
+        <h2>CIERRE DE CAJA</h2>
+        <div>Turno N° ${escapeHtml(t.numero)}<br>Terminal: ${escapeHtml(t.terminal)}</div>
       </div>
-    </div>
-    <div class="a4-datos">
-      <p><b>Apertura:</b> ${new Date(t.abierto_en).toLocaleString('es-AR')}</p>
-      <p><b>Cierre:</b> ${t.cerrado_en ? new Date(t.cerrado_en).toLocaleString('es-AR') : '—'}</p>
-      <p><b>Saldo inicial:</b> $${money.format(t.fondo_inicial)}</p>
-      ${t.observacion ? `<p><b>Observación:</b> ${t.observacion}</p>` : ''}
-    </div>
-    <h3 style="margin:14px 0 6px;font-size:13px">Ventas por forma de pago</h3>
-    <table class="a4-tabla">
-      <thead><tr><th>Forma de pago</th><th>Monto</th></tr></thead>
-      <tbody>${filasVentas || '<tr><td colspan="2">Sin ventas.</td></tr>'}</tbody>
-    </table>
-    <div class="a4-total a4-total-verde a4-total-inline">TOTAL VENTAS&nbsp; $${money.format(totalVentas)}</div>
-    ${
-      totalCtaCteCobrada > 0
-        ? `<h3 style="margin:14px 0 6px;font-size:13px">Cuenta corriente cobrada</h3>
-    <table class="a4-tabla">
-      <thead><tr><th>Forma de pago</th><th>Monto</th></tr></thead>
-      <tbody>${filasCtaCte}</tbody>
-    </table>
-    <div class="a4-total a4-total-verde a4-total-inline">TOTAL CTA. CTE. COBRADA&nbsp; $${money.format(totalCtaCteCobrada)}</div>`
-        : ''
-    }
-    <h3 style="margin:14px 0 6px;font-size:13px">Egresos</h3>
-    <table class="a4-tabla">
-      <thead><tr><th>Concepto</th><th>Monto</th></tr></thead>
-      <tbody>${filasEgresosMov || '<tr><td colspan="2">Sin egresos.</td></tr>'}</tbody>
-    </table>
-    <div class="a4-total a4-total-rojo a4-total-inline">TOTAL EGRESOS&nbsp; $${money.format(totalEgresosMov)}</div>
-    ${
-      ingresosMov.length
-        ? `<h3 style="margin:14px 0 6px;font-size:13px">Ingresos</h3>
-    <table class="a4-tabla">
-      <thead><tr><th>Concepto</th><th>Monto</th></tr></thead>
-      <tbody>${filasIngresosMov}</tbody>
-    </table>
-    <div class="a4-total a4-total-verde a4-total-inline">TOTAL INGRESOS&nbsp; $${money.format(totalIngresosMov)}</div>`
-        : ''
-    }
-    <div class="a4-abajo">
-      <div class="a4-observaciones">Observaciones / Firma</div>
-      <div style="display:flex;flex-direction:column;gap:6px">
-        <div class="a4-total">DIFERENCIA (${estadoDif})<br>$${money.format(diferencia)}</div>
-        <div class="a4-total">FONDO PRÓXIMO TURNO<br>$${money.format(t.fondo_turno_siguiente)}</div>
-        ${totalCajaFuerte > 0 ? `<div class="a4-total a4-total-verde">ENVÍO CAJA FUERTE<br>$${money.format(totalCajaFuerte)}</div>` : ''}
+      <div class="cierre-datos">
+        <div><span>Apertura</span>${fechaHora(t.abierto_en)}</div>
+        <div><span>Cierre</span>${t.cerrado_en ? fechaHora(t.cerrado_en) : '—'}</div>
+        <div><span>Saldo inicial</span>${plata(t.fondo_inicial)}</div>
       </div>
+      <div class="cierre-columnas">
+        <div>
+          ${bloque('Ventas por forma de pago', filasVentas, 'Sin ventas.', 'TOTAL VENTAS', totalVentas, 'entra')}
+          ${filasCtaCte ? bloque('Cuenta corriente cobrada', filasCtaCte, '', 'TOTAL CTA. CTE.', totalCtaCteCobrada, 'entra') : ''}
+          ${ingresosMov.length ? bloque('Otros ingresos', filasIngresosMov, '', 'TOTAL INGRESOS', totalIngresosMov, 'entra') : ''}
+        </div>
+        <div>
+          ${bloque('Egresos', filasEgresosMov, 'Sin egresos.', 'TOTAL EGRESOS', totalEgresosMov, 'sale')}
+        </div>
+      </div>
+      <div class="cierre-resultados">
+        <div><span>Diferencia: <b>${estadoDif}</b></span><strong>${plata(diferencia)}</strong></div>
+        <div><span>Fondo próximo turno</span><strong>${plata(t.fondo_turno_siguiente)}</strong></div>
+        ${totalCajaFuerte > 0 ? `<div><span>Envío a caja fuerte</span><strong>${plata(totalCajaFuerte)}</strong></div>` : ''}
+      </div>
+      <div class="cierre-observaciones"><span>Observaciones / Firma</span>${t.observacion ? `<p>${escapeHtml(t.observacion)}</p>` : ''}</div>
     </div>
   `;
 }
@@ -2644,7 +2635,7 @@ function editarCierreDesdeTicket() {
 // movimientos con categoría "caja_fuerte" del turno, no solo el automático
 // que genera el cierre — también puede haber traslados cargados a mano
 // durante el turno (categoría "Caja fuerte" en Movimientos). Mismo cálculo
-// que ya usa el recuadro verde "ENVÍO CAJA FUERTE" del ticket completo A4,
+// que ya usa el recuadro "Envío a caja fuerte" del ticket completo A4,
 // en construirCierreA4Html.
 function montoCajaFuerteDe(t) {
   return t.movimientos.filter((m) => m.categoria === 'caja_fuerte').reduce((a, m) => a + m.monto, 0);
