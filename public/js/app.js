@@ -5165,7 +5165,9 @@ function cuentaRendicion(r) {
   if (!principal) gastos.forEach((d) => paso(`${nombre(d)}: ${money.format(pctGastos)}% de ${plata(Number(d.monto))}`, -(Number(d.monto) * gastosAplicados) / totalGastos));
   if (otros.length && (principal || otros.length > 1 || gastos.length)) paso('Subtotal', Number(r.total_bruto) - gastosAplicados, true);
   aportes.forEach((d) => paso(nombre(d), -Number(d.monto)));
-  return pasos;
+  // Si hay trabajos a distinto %, los que no van al principal se marcan en la
+  // lista de la hoja (que no tiene columna de %).
+  return { pasos, pctAparte: lista.length > 1 ? otros.map((g) => g.pct) : [] };
 }
 
 function construirRendicionA4Html(r) {
@@ -5179,6 +5181,9 @@ function construirRendicionA4Html(r) {
   const plata = (n) => `${n < 0 ? '-' : ''}$${money.format(Math.abs(n))}`;
   const num = (valor, clase = '') => `<td class="a4-num ${clase}">${valor}</td>`;
   const deTipo = (tipo) => r.detalle.filter((d) => d.tipo === tipo);
+  const { pasos, pctAparte } = cuentaRendicion(r);
+  const descripcion = (d) =>
+    escapeHtml(d.descripcion) + (pctAparte.includes(Math.round(Number(d.porcentaje) * 100) / 100) ? ` <b>(al ${money.format(d.porcentaje)}%)</b>` : '');
 
   // Agrupa varias líneas iguales (ej. "K Sevillana" cargado 2 veces) en una
   // sola fila con la cantidad sumada, tanto para duplicados como codificados.
@@ -5188,28 +5193,21 @@ function construirRendicionA4Html(r) {
     const grupos = {};
     lineas.forEach((d) => {
       const clave = `${d.porcentaje}|${d.descripcion}`;
-      if (!grupos[clave]) grupos[clave] = { descripcion: d.descripcion, porcentaje: d.porcentaje, cantidad: 0, monto_base: 0, monto_rendido: 0 };
+      if (!grupos[clave]) grupos[clave] = { descripcion: d.descripcion, porcentaje: d.porcentaje, cantidad: 0, monto_base: 0 };
       grupos[clave].cantidad += Number(d.cantidad) || 0;
       grupos[clave].monto_base += d.monto_base;
-      grupos[clave].monto_rendido += d.monto_rendido;
     });
     return Object.values(grupos)
-      .map(
-        (g) =>
-          `<tr><td>${escapeHtml(g.descripcion)}</td>${num(g.cantidad)}${num(plata(g.monto_base), 'fuerte')}${num(g.porcentaje + '%')}${num(plata(g.monto_rendido))}</tr>`
-      )
+      .map((g) => `<tr><td>${descripcion(g)}</td>${num(g.cantidad)}${num(plata(g.monto_base), 'fuerte')}</tr>`)
       .join('');
   };
   const filasServicios = deTipo('servicio')
-    .map(
-      (d) =>
-        `<tr><td>${escapeHtml(d.codigo || '')}</td><td>${escapeHtml(d.descripcion)}</td>${num(d.cantidad)}${num(plata(d.monto_base), 'fuerte')}${num(d.porcentaje + '%')}${num(plata(d.monto_rendido))}</tr>`
-    )
+    .map((d) => `<tr><td>${escapeHtml(d.codigo || '')}</td><td>${descripcion(d)}</td>${num(d.cantidad)}${num(plata(d.monto_base), 'fuerte')}</tr>`)
     .join('');
   const filasHoras = deTipo('horas')
     .map((d) => `<tr><td>${escapeHtml(d.descripcion)}</td>${num(money.format(d.cantidad))}${num(plata(d.monto_base))}${num(plata(d.monto_rendido), 'fuerte')}</tr>`)
     .join('');
-  const filasCuenta = cuentaRendicion(r)
+  const filasCuenta = pasos
     .map((p) => `<div class="${p.fuerte ? 'fuerte' : ''}"><span>${escapeHtml(p.texto)}</span><span>${plata(p.monto)}</span></div>`)
     .join('');
 
@@ -5244,9 +5242,9 @@ function construirRendicionA4Html(r) {
         <div><span>${filasHoras ? 'Nombre' : 'Cerrajero'}</span>${escapeHtml(r.cerrajero_nombre)}</div>
         <div><span>Período que se rinde</span>${periodo}</div>
       </div>
-      ${tabla('Duplicados', ['Descripción', '>Cant.', '>Base', '>%', '>Rinde'], agrupar(deTipo('duplicado')))}
-      ${tabla('Codificados', ['Descripción', '>Cant.', '>Base', '>%', '>Rinde'], agrupar(deTipo('codificado')))}
-      ${tabla('Servicios', ['Código', 'Descripción', '>Cant.', '>Base', '>%', '>Rinde'], filasServicios)}
+      ${tabla('Duplicados', ['Descripción', '>Cant.', '>Base'], agrupar(deTipo('duplicado')))}
+      ${tabla('Codificados', ['Descripción', '>Cant.', '>Base'], agrupar(deTipo('codificado')))}
+      ${tabla('Servicios', ['Código', 'Descripción', '>Cant.', '>Base'], filasServicios)}
       ${tabla('Horas trabajadas', ['Descripción', '>Horas', '>Valor hora', '>Total'], filasHoras)}
       <div class="a4-abajo">
         <div class="a4-observaciones a4-recuadro-firma">
