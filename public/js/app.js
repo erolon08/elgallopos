@@ -5107,31 +5107,65 @@ function editarRendicionDesdeTicket() {
 // en el ticket térmico angosto (80mm) se desbordaba y perdía los márgenes,
 // así que siempre se muestra en formato A4 (como una hoja de comprobante),
 // nunca como ticket térmico.
-// Cuánto se resta de verdad por cada descuento de una rendición: el aporte y
-// el adelanto van completos; el resto, según el % del cerrajero (ver
-// calcularTotalDescuentos en rendiciones.service.js). El % se saca del total
-// ya guardado y no de la ficha del cerrajero, que pudo cambiar después: así
-// la suma da siempre exactamente el total de la hoja.
-function descuentosAplicados(r) {
-  const completo = (d) => d.tipo === 'aporte' || d.tipo === 'adelanto';
+// La cuenta de la rendición paso a paso, como la hace el dueño: suma de los
+// trabajos − descuentos (repuesto, estacionamiento, cable, otro) = resta; el
+// % del cerrajero sobre esa resta; y a eso se le sacan el aporte y los
+// adelantos, que van completos. Da lo mismo que calcularTotalDescuentos en
+// rendiciones.service.js, solo que mostrado en otro orden: los importes salen
+// de los totales ya guardados, así la hoja siempre termina en total_pagar.
+// El % de los descuentos se deduce de esos totales y no de la ficha del
+// cerrajero, que pudo cambiar después.
+function cuentaRendicion(r) {
+  const plata = (n) => `${n < 0 ? '-' : ''}$${money.format(Math.abs(n))}`;
   const suma = (lista) => lista.reduce((a, d) => a + Number(d.monto), 0);
-  const enteros = suma(r.descuentos.filter(completo));
-  const parciales = suma(r.descuentos.filter((d) => !completo(d)));
-  const fraccion = parciales ? (Number(r.total_descuentos) - enteros) / parciales : 0;
-  return r.descuentos.map((d) => {
+  const dosDecimales = (n) => Math.round(n * 100) / 100;
+  const esAporte = (d) => d.tipo === 'aporte' || d.tipo === 'adelanto';
+  const nombre = (d) => {
     const tipo = TIPO_DESCUENTO_LABEL[d.tipo] || d.tipo;
     const desc = String(d.descripcion || '').trim();
     // Sin repetir: "Aporte fijo / Aporte fijo", "Repuesto / repuestos",
     // "Cable / Cable 28/12 (día 3 de 10)".
     const repetida = desc.toLowerCase().replace(/s$/, '') === tipo.toLowerCase().replace(/s$/, '');
-    const nombre = !desc || repetida ? tipo : desc.toLowerCase().startsWith(tipo.toLowerCase()) ? desc : `${tipo}: ${desc}`;
-    return {
-      nombre,
-      monto: Number(d.monto),
-      comoVa: completo(d) ? 'Completo' : `${money.format(Math.round(fraccion * 10000) / 100)}%`,
-      resta: completo(d) ? Number(d.monto) : Number(d.monto) * fraccion,
-    };
+    return !desc || repetida ? tipo : desc.toLowerCase().startsWith(tipo.toLowerCase()) ? desc : `${tipo}: ${desc}`;
+  };
+
+  const aportes = r.descuentos.filter(esAporte);
+  const gastos = r.descuentos.filter((d) => !esAporte(d));
+  const totalGastos = suma(gastos);
+  const gastosAplicados = Number(r.total_descuentos) - suma(aportes);
+  const pctGastos = totalGastos ? dosDecimales((gastosAplicados / totalGastos) * 100) : null;
+
+  // Trabajos juntos por %: lo normal es uno solo, pero las urgencias o una
+  // línea agregada a mano pueden rendir otro. En las horas monto_base es el
+  // valor de una hora, por eso se toma lo rendido (van al 100%).
+  const grupos = new Map();
+  r.detalle.forEach((d) => {
+    const pct = dosDecimales(Number(d.porcentaje));
+    if (!grupos.has(pct)) grupos.set(pct, { pct, base: 0, rinde: 0 });
+    const g = grupos.get(pct);
+    g.base += Number(d.tipo === 'horas' ? d.monto_rendido : d.monto_base);
+    g.rinde += Number(d.monto_rendido);
   });
+  const lista = [...grupos.values()].sort((a, b) => b.base - a.base);
+  // Los descuentos se restan de los trabajos que van a su mismo %.
+  const principal = totalGastos ? lista.find((g) => g.pct === pctGastos) : lista[0];
+
+  const pasos = [];
+  const paso = (texto, monto, fuerte = false) => pasos.push({ texto, monto, fuerte });
+  if (principal) {
+    paso(lista.length > 1 ? `Suma de los trabajos al ${money.format(principal.pct)}%` : 'Suma total de los trabajos', principal.base, true);
+    gastos.forEach((d) => paso(nombre(d), -Number(d.monto)));
+    const resta = principal.base - totalGastos;
+    if (gastos.length) paso('Trabajos menos descuentos', resta, true);
+    if (principal.pct !== 100) paso(`${money.format(principal.pct)}% de ${plata(resta)}`, principal.rinde - gastosAplicados, true);
+  }
+  const otros = lista.filter((g) => g !== principal);
+  otros.forEach((g) => paso(`${money.format(g.pct)}% de ${principal ? 'otros trabajos: ' : ''}${plata(g.base)}`, g.rinde, true));
+  // Descuentos a un % que no tiene ningún trabajo (ej. todas urgencias).
+  if (!principal) gastos.forEach((d) => paso(`${nombre(d)}: ${money.format(pctGastos)}% de ${plata(Number(d.monto))}`, -(Number(d.monto) * gastosAplicados) / totalGastos));
+  if (otros.length && (principal || otros.length > 1 || gastos.length)) paso('Subtotal', Number(r.total_bruto) - gastosAplicados, true);
+  aportes.forEach((d) => paso(nombre(d), -Number(d.monto)));
+  return pasos;
 }
 
 function construirRendicionA4Html(r) {
@@ -5148,31 +5182,35 @@ function construirRendicionA4Html(r) {
 
   // Agrupa varias líneas iguales (ej. "K Sevillana" cargado 2 veces) en una
   // sola fila con la cantidad sumada, tanto para duplicados como codificados.
+  // La columna Base (en todas las tablas) es lo que suma "Suma total de los
+  // trabajos" en la cuenta de abajo.
   const agrupar = (lineas) => {
     const grupos = {};
     lineas.forEach((d) => {
-      if (!grupos[d.descripcion]) grupos[d.descripcion] = { descripcion: d.descripcion, cantidad: 0, monto_rendido: 0 };
-      grupos[d.descripcion].cantidad += Number(d.cantidad) || 0;
-      grupos[d.descripcion].monto_rendido += d.monto_rendido;
+      const clave = `${d.porcentaje}|${d.descripcion}`;
+      if (!grupos[clave]) grupos[clave] = { descripcion: d.descripcion, porcentaje: d.porcentaje, cantidad: 0, monto_base: 0, monto_rendido: 0 };
+      grupos[clave].cantidad += Number(d.cantidad) || 0;
+      grupos[clave].monto_base += d.monto_base;
+      grupos[clave].monto_rendido += d.monto_rendido;
     });
     return Object.values(grupos)
-      .map((g) => {
-        const base = g.cantidad ? Math.round(g.monto_rendido / g.cantidad) : g.monto_rendido;
-        return `<tr><td>${escapeHtml(g.descripcion)}</td>${num(g.cantidad)}${num(plata(base))}${num(plata(g.monto_rendido), 'fuerte')}</tr>`;
-      })
+      .map(
+        (g) =>
+          `<tr><td>${escapeHtml(g.descripcion)}</td>${num(g.cantidad)}${num(plata(g.monto_base), 'fuerte')}${num(g.porcentaje + '%')}${num(plata(g.monto_rendido))}</tr>`
+      )
       .join('');
   };
   const filasServicios = deTipo('servicio')
     .map(
       (d) =>
-        `<tr><td>${escapeHtml(d.codigo || '')}</td><td>${escapeHtml(d.descripcion)}</td>${num(d.cantidad)}${num(plata(d.monto_base))}${num(d.porcentaje + '%')}${num(plata(d.monto_rendido), 'fuerte')}</tr>`
+        `<tr><td>${escapeHtml(d.codigo || '')}</td><td>${escapeHtml(d.descripcion)}</td>${num(d.cantidad)}${num(plata(d.monto_base), 'fuerte')}${num(d.porcentaje + '%')}${num(plata(d.monto_rendido))}</tr>`
     )
     .join('');
   const filasHoras = deTipo('horas')
     .map((d) => `<tr><td>${escapeHtml(d.descripcion)}</td>${num(money.format(d.cantidad))}${num(plata(d.monto_base))}${num(plata(d.monto_rendido), 'fuerte')}</tr>`)
     .join('');
-  const filasDescuentos = descuentosAplicados(r)
-    .map((d) => `<tr><td>${escapeHtml(d.nombre)}</td>${num(plata(d.monto))}${num(d.comoVa)}${num('-' + plata(d.resta), 'fuerte')}</tr>`)
+  const filasCuenta = cuentaRendicion(r)
+    .map((p) => `<div class="${p.fuerte ? 'fuerte' : ''}"><span>${escapeHtml(p.texto)}</span><span>${plata(p.monto)}</span></div>`)
     .join('');
 
   // columnas: la que empieza con ">" va alineada a la derecha, como sus números.
@@ -5206,20 +5244,18 @@ function construirRendicionA4Html(r) {
         <div><span>${filasHoras ? 'Nombre' : 'Cerrajero'}</span>${escapeHtml(r.cerrajero_nombre)}</div>
         <div><span>Período que se rinde</span>${periodo}</div>
       </div>
-      ${tabla('Duplicados', ['Descripción', '>Cant.', '>Base', '>Total'], agrupar(deTipo('duplicado')))}
-      ${tabla('Codificados', ['Descripción', '>Cant.', '>Base', '>Total'], agrupar(deTipo('codificado')))}
+      ${tabla('Duplicados', ['Descripción', '>Cant.', '>Base', '>%', '>Rinde'], agrupar(deTipo('duplicado')))}
+      ${tabla('Codificados', ['Descripción', '>Cant.', '>Base', '>%', '>Rinde'], agrupar(deTipo('codificado')))}
       ${tabla('Servicios', ['Código', 'Descripción', '>Cant.', '>Base', '>%', '>Rinde'], filasServicios)}
       ${tabla('Horas trabajadas', ['Descripción', '>Horas', '>Valor hora', '>Total'], filasHoras)}
-      ${tabla('Descuentos', ['Descuento', '>Monto', '>Se descuenta', '>Se resta'], filasDescuentos)}
       <div class="a4-abajo">
         <div class="a4-observaciones a4-recuadro-firma">
           <div>Observaciones / Recibí conforme la suma acordada</div>
           <div class="a4-firmas"><div class="a4-firma">Firma</div><div class="a4-firma">Aclaración</div></div>
         </div>
-        <div class="rend-totales">
-          <div><span>Total bruto</span><b>${plata(r.total_bruto)}</b></div>
-          <div><span>Descuentos</span><b>${r.total_descuentos ? '-' : ''}${plata(r.total_descuentos)}</b></div>
-          <div class="rend-a-pagar"><span>TOTAL A PAGAR</span><b>${plata(r.total_pagar)}</b>${redondeada ? '<small>redondeado a $100</small>' : ''}</div>
+        <div class="rend-cuenta">
+          ${filasCuenta}
+          <div class="rend-a-cobrar"><span>TOTAL A COBRAR${redondeada ? '<small>redondeado a $100</small>' : ''}</span><b>${plata(r.total_pagar)}</b></div>
         </div>
       </div>
     </div>
