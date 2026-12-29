@@ -5107,15 +5107,44 @@ function editarRendicionDesdeTicket() {
 // en el ticket térmico angosto (80mm) se desbordaba y perdía los márgenes,
 // así que siempre se muestra en formato A4 (como una hoja de comprobante),
 // nunca como ticket térmico.
+// Cuánto se resta de verdad por cada descuento de una rendición: el aporte y
+// el adelanto van completos; el resto, según el % del cerrajero (ver
+// calcularTotalDescuentos en rendiciones.service.js). El % se saca del total
+// ya guardado y no de la ficha del cerrajero, que pudo cambiar después: así
+// la suma da siempre exactamente el total de la hoja.
+function descuentosAplicados(r) {
+  const completo = (d) => d.tipo === 'aporte' || d.tipo === 'adelanto';
+  const suma = (lista) => lista.reduce((a, d) => a + Number(d.monto), 0);
+  const enteros = suma(r.descuentos.filter(completo));
+  const parciales = suma(r.descuentos.filter((d) => !completo(d)));
+  const fraccion = parciales ? (Number(r.total_descuentos) - enteros) / parciales : 0;
+  return r.descuentos.map((d) => {
+    const tipo = TIPO_DESCUENTO_LABEL[d.tipo] || d.tipo;
+    const desc = String(d.descripcion || '').trim();
+    // Sin repetir: "Aporte fijo / Aporte fijo", "Repuesto / repuestos",
+    // "Cable / Cable 28/12 (día 3 de 10)".
+    const repetida = desc.toLowerCase().replace(/s$/, '') === tipo.toLowerCase().replace(/s$/, '');
+    const nombre = !desc || repetida ? tipo : desc.toLowerCase().startsWith(tipo.toLowerCase()) ? desc : `${tipo}: ${desc}`;
+    return {
+      nombre,
+      monto: Number(d.monto),
+      comoVa: completo(d) ? 'Completo' : `${money.format(Math.round(fraccion * 10000) / 100)}%`,
+      resta: completo(d) ? Number(d.monto) : Number(d.monto) * fraccion,
+    };
+  });
+}
+
 function construirRendicionA4Html(r) {
   const cfg = configCache || {};
   const logo = cfg.logo_url || '/img/logo-badge.png';
   const nombreNegocio = cfg.nombre_negocio || 'CERRAJERÍA EL GALLO';
-  const fecha = new Date(r.creado_en).toLocaleString('es-AR');
-
-  const duplicados = r.detalle.filter((d) => d.tipo === 'duplicado');
-  const servicios = r.detalle.filter((d) => d.tipo === 'servicio');
-  const codificados = r.detalle.filter((d) => d.tipo === 'codificado');
+  // En 24 h: con el formato por defecto las 20:54 pueden salir como "08:54".
+  const fecha = new Date(r.creado_en).toLocaleString('es-AR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
+  const periodo =
+    r.fecha_desde === r.fecha_hasta ? fechaCortaAR(r.fecha_desde) : `${fechaCortaAR(r.fecha_desde)} al ${fechaCortaAR(r.fecha_hasta)}`;
+  const plata = (n) => `${n < 0 ? '-' : ''}$${money.format(Math.abs(n))}`;
+  const num = (valor, clase = '') => `<td class="a4-num ${clase}">${valor}</td>`;
+  const deTipo = (tipo) => r.detalle.filter((d) => d.tipo === tipo);
 
   // Agrupa varias líneas iguales (ej. "K Sevillana" cargado 2 veces) en una
   // sola fila con la cantidad sumada, tanto para duplicados como codificados.
@@ -5129,108 +5158,69 @@ function construirRendicionA4Html(r) {
     return Object.values(grupos)
       .map((g) => {
         const base = g.cantidad ? Math.round(g.monto_rendido / g.cantidad) : g.monto_rendido;
-        return `<tr><td>${g.descripcion}</td><td class="a4-num">${g.cantidad}</td><td class="a4-num">$${money.format(base)}</td><td class="a4-num">$${money.format(g.monto_rendido)}</td></tr>`;
+        return `<tr><td>${escapeHtml(g.descripcion)}</td>${num(g.cantidad)}${num(plata(base))}${num(plata(g.monto_rendido), 'fuerte')}</tr>`;
       })
       .join('');
   };
-  const filasDuplicados = agrupar(duplicados);
-  const filasCodificados = agrupar(codificados);
-
-  const filasServicios = servicios
+  const filasServicios = deTipo('servicio')
     .map(
       (d) =>
-        `<tr><td>${d.codigo || ''}</td><td>${d.descripcion}</td><td class="a4-num">${d.cantidad}</td><td class="a4-num">$${money.format(d.monto_base)}</td><td class="a4-num">${d.porcentaje}%</td><td class="a4-num">$${money.format(d.monto_rendido)}</td></tr>`
+        `<tr><td>${escapeHtml(d.codigo || '')}</td><td>${escapeHtml(d.descripcion)}</td>${num(d.cantidad)}${num(plata(d.monto_base))}${num(d.porcentaje + '%')}${num(plata(d.monto_rendido), 'fuerte')}</tr>`
     )
+    .join('');
+  const filasHoras = deTipo('horas')
+    .map((d) => `<tr><td>${escapeHtml(d.descripcion)}</td>${num(money.format(d.cantidad))}${num(plata(d.monto_base))}${num(plata(d.monto_rendido), 'fuerte')}</tr>`)
+    .join('');
+  const filasDescuentos = descuentosAplicados(r)
+    .map((d) => `<tr><td>${escapeHtml(d.nombre)}</td>${num(plata(d.monto))}${num(d.comoVa)}${num('-' + plata(d.resta), 'fuerte')}</tr>`)
     .join('');
 
-  const filasHoras = r.detalle
-    .filter((d) => d.tipo === 'horas')
-    .map(
-      (d) =>
-        `<tr><td>${escapeHtml(d.descripcion)}</td><td class="a4-num">${money.format(d.cantidad)}</td><td class="a4-num">$${money.format(d.monto_base)}</td><td class="a4-num">$${money.format(d.monto_rendido)}</td></tr>`
-    )
-    .join('');
-
-  const filasDescuentos = r.descuentos
-    .map(
-      (d) =>
-        `<tr><td>${TIPO_DESCUENTO_LABEL[d.tipo]}</td><td>${d.descripcion || ''}</td><td class="a4-num">$${money.format(d.monto)}</td></tr>`
-    )
-    .join('');
+  // columnas: la que empieza con ">" va alineada a la derecha, como sus números.
+  const tabla = (titulo, columnas, filas) =>
+    filas
+      ? `<h3>${titulo}</h3>
+    <table class="a4-tabla">
+      <thead><tr>${columnas.map((c) => (c[0] === '>' ? `<th class="a4-num">${c.slice(1)}</th>` : `<th>${c}</th>`)).join('')}</tr></thead>
+      <tbody>${filas}</tbody>
+    </table>`
+      : '';
+  const redondeada = Math.abs(r.total_bruto - r.total_descuentos - r.total_pagar) >= 1;
 
   return `
-    <div class="a4-top">
-      <div class="a4-empresa">
-        <h2>${nombreNegocio}</h2>
-        ${cfg.responsable_nombre ? `<div>${cfg.responsable_nombre}</div>` : ''}
-        ${cfg.domicilio_negocio ? `<div>Domicilio: ${cfg.domicilio_negocio}</div>` : ''}
-        <img src="${logo}" alt="${nombreNegocio}">
+    <div class="a4-rendicion">
+      <div class="a4-top">
+        <div class="a4-empresa rend-empresa">
+          <img src="${logo}" alt="">
+          <div>
+            <h2>${escapeHtml(nombreNegocio)}</h2>
+            ${cfg.responsable_nombre ? `<div>${escapeHtml(cfg.responsable_nombre)}</div>` : ''}
+            ${cfg.domicilio_negocio ? `<div>${escapeHtml(cfg.domicilio_negocio)}</div>` : ''}
+          </div>
+        </div>
+        <div class="a4-doc-info">
+          <div class="a4-doc-numero">Rendición N° ${r.id}</div>
+          <div>${fecha} · <b>${r.estado === 'pagada' ? 'PAGADA' : 'GENERADA'}</b></div>
+        </div>
       </div>
-      <div class="a4-tipo-box">R</div>
-      <div class="a4-doc-info">
-        <div class="a4-muted">${r.estado === 'pagada' ? 'PAGADA' : 'GENERADA'}</div>
-        <div class="a4-doc-numero">Rendición N° ${r.id}</div>
-        <div>Fecha: ${fecha}</div>
+      <div class="rend-datos">
+        <div><span>${filasHoras ? 'Nombre' : 'Cerrajero'}</span>${escapeHtml(r.cerrajero_nombre)}</div>
+        <div><span>Período que se rinde</span>${periodo}</div>
       </div>
-    </div>
-    <div class="a4-datos">
-      <p><b>Cerrajero:</b> ${r.cerrajero_nombre}</p>
-      <p><b>Período:</b> ${r.fecha_desde} a ${r.fecha_hasta}</p>
-    </div>
-    ${
-      filasDuplicados
-        ? `<h3 style="margin:14px 0 6px;font-size:13px">Duplicados</h3>
-    <table class="a4-tabla">
-      <thead><tr><th>Descripción</th><th>Cant.</th><th>Base</th><th>Total</th></tr></thead>
-      <tbody>${filasDuplicados}</tbody>
-    </table>`
-        : ''
-    }
-    ${
-      filasCodificados
-        ? `<h3 style="margin:14px 0 6px;font-size:13px">Codificados</h3>
-    <table class="a4-tabla">
-      <thead><tr><th>Descripción</th><th>Cant.</th><th>Base</th><th>Total</th></tr></thead>
-      <tbody>${filasCodificados}</tbody>
-    </table>`
-        : ''
-    }
-    ${
-      filasServicios
-        ? `<h3 style="margin:14px 0 6px;font-size:13px">Servicios</h3>
-    <table class="a4-tabla">
-      <thead><tr><th>Código</th><th>Descripción</th><th>Cant.</th><th>Base</th><th>%</th><th>Rinde</th></tr></thead>
-      <tbody>${filasServicios}</tbody>
-    </table>`
-        : ''
-    }
-    ${
-      filasHoras
-        ? `<h3 style="margin:14px 0 6px;font-size:13px">Horas trabajadas</h3>
-    <table class="a4-tabla">
-      <thead><tr><th>Descripción</th><th>Horas</th><th>Valor hora</th><th>Total</th></tr></thead>
-      <tbody>${filasHoras}</tbody>
-    </table>`
-        : ''
-    }
-    ${
-      filasDescuentos
-        ? `<h3 style="margin:14px 0 6px;font-size:13px">Descuentos</h3>
-    <table class="a4-tabla">
-      <thead><tr><th>Tipo</th><th>Descripción</th><th>Monto</th></tr></thead>
-      <tbody>${filasDescuentos}</tbody>
-    </table>`
-        : ''
-    }
-    <div class="a4-abajo">
-      <div class="a4-observaciones a4-recuadro-firma">
-        <div>Observaciones / Recibí conforme la suma acordada</div>
-        <div class="a4-firmas"><div class="a4-firma">Firma</div><div class="a4-firma">Aclaración</div></div>
-      </div>
-      <div style="display:flex;flex-direction:column;gap:6px">
-        <div class="a4-total">TOTAL BRUTO<br>$${money.format(r.total_bruto)}</div>
-        <div class="a4-total">TOTAL DESCUENTOS<br>$${money.format(r.total_descuentos)}</div>
-        <div class="a4-total">TOTAL A PAGAR<br>$${money.format(r.total_pagar)}</div>
+      ${tabla('Duplicados', ['Descripción', '>Cant.', '>Base', '>Total'], agrupar(deTipo('duplicado')))}
+      ${tabla('Codificados', ['Descripción', '>Cant.', '>Base', '>Total'], agrupar(deTipo('codificado')))}
+      ${tabla('Servicios', ['Código', 'Descripción', '>Cant.', '>Base', '>%', '>Rinde'], filasServicios)}
+      ${tabla('Horas trabajadas', ['Descripción', '>Horas', '>Valor hora', '>Total'], filasHoras)}
+      ${tabla('Descuentos', ['Descuento', '>Monto', '>Se descuenta', '>Se resta'], filasDescuentos)}
+      <div class="a4-abajo">
+        <div class="a4-observaciones a4-recuadro-firma">
+          <div>Observaciones / Recibí conforme la suma acordada</div>
+          <div class="a4-firmas"><div class="a4-firma">Firma</div><div class="a4-firma">Aclaración</div></div>
+        </div>
+        <div class="rend-totales">
+          <div><span>Total bruto</span><b>${plata(r.total_bruto)}</b></div>
+          <div><span>Descuentos</span><b>${r.total_descuentos ? '-' : ''}${plata(r.total_descuentos)}</b></div>
+          <div class="rend-a-pagar"><span>TOTAL A PAGAR</span><b>${plata(r.total_pagar)}</b>${redondeada ? '<small>redondeado a $100</small>' : ''}</div>
+        </div>
       </div>
     </div>
   `;
@@ -7543,12 +7533,15 @@ async function cargarQrArcaSiCorresponde(tipo, doc) {
 //    vez de cortarse y salir en dos. zoom (no transform) porque cambia el
 //    tamaño real con el que el navegador arma las páginas; el ancho se
 //    agranda en la misma proporción para que, achicada, siga ocupando todo
-//    el ancho de la hoja.
+//    el ancho de la hoja. Al ser más ancha, los textos que iban en dos
+//    renglones pasan a uno y la hoja se acorta: por eso no alcanza con una
+//    regla de tres (achicaba de más), se prueba hasta dar con la letra más
+//    grande que entra.
 // Medidas en px de una A4 (a 96 por pulgada), con un pequeño margen de
 // seguridad en el alto.
 const A4_MARGEN_MM = 12;
 const A4_ANCHO_PX = Math.floor((210 * 96) / 25.4);
-const A4_ALTO_UTIL_PX = Math.floor(((297 - 2 * A4_MARGEN_MM - 4) * 96) / 25.4);
+const A4_ALTO_PX = Math.floor(((297 - 4) * 96) / 25.4);
 let a4AjustadoParaImprimir = false;
 function ajustarA4AUnaHoja() {
   const el = document.getElementById('ticketA4Contenido');
@@ -7567,13 +7560,22 @@ function ajustarA4AUnaHoja() {
   el.style.zoom = '';
   el.style.maxWidth = 'none';
   el.style.padding = `${A4_MARGEN_MM}mm`;
-  el.style.width = A4_ANCHO_PX + 'px';
-  const margenPx = (2 * A4_MARGEN_MM * 96) / 25.4;
-  const altoContenido = el.scrollHeight - margenPx;
-  if (altoContenido > A4_ALTO_UTIL_PX) {
-    const escala = Math.max(0.4, A4_ALTO_UTIL_PX / altoContenido);
+  // Se mide ya achicada: las líneas de las tablas no bajan de 1 px, así que
+  // calcular "alto × escala" daba de menos y a veces salía una segunda hoja.
+  const entra = (escala) => {
     el.style.width = Math.floor(A4_ANCHO_PX / escala) + 'px';
-    el.style.zoom = String(escala);
+    el.style.zoom = escala === 1 ? '' : String(escala);
+    return el.getBoundingClientRect().height <= A4_ALTO_PX;
+  };
+  if (!entra(1)) {
+    let chica = 0.4;
+    let grande = 1;
+    for (let i = 0; i < 8; i++) {
+      const media = (chica + grande) / 2;
+      if (entra(media)) chica = media;
+      else grande = media;
+    }
+    entra(chica); // deja puestos el ancho y la escala que sirven
   }
   el.style.display = displayAntes;
   a4AjustadoParaImprimir = true;
