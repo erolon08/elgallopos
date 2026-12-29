@@ -350,7 +350,6 @@ tr.row-selectable{cursor:pointer} tr.row-selectable:hover{background:var(--tint)
 .a4-rendicion .rend-datos{display:flex;justify-content:space-between;gap:20px;font-size:20px;font-weight:700}
 .a4-rendicion .rend-datos>div:last-child{text-align:right}
 .a4-rendicion .rend-datos span{display:block;font-size:13.5px;font-weight:400}
-.a4-rendicion .rend-firmantes{font-size:16px;line-height:1.3}
 .a4-rendicion h3{margin:12px 0 4px;font-size:17px;font-weight:700}
 .a4-rendicion .a4-tabla{margin:0 0 4px;min-width:0}
 .a4-rendicion .a4-tabla th,.a4-rendicion .a4-tabla td{font-size:16px;line-height:1.25;padding:4px 8px;border-color:#555}

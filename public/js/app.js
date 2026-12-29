@@ -5229,7 +5229,8 @@ function construirRendicionA4Html(r) {
     return `<h3>Servicios</h3><div class="rend-dos-columnas">${soloTabla(columnas, filasServicios.slice(0, mitad).join(''))}${soloTabla(columnas, filasServicios.slice(mitad).join(''))}</div>`;
   };
   const redondeada = Math.abs(r.total_bruto - r.total_descuentos - r.total_pagar) >= 1;
-  // Se cargan en la ficha del cerrajero, un nombre por renglón.
+  // Se cargan en la ficha del cerrajero, un nombre por renglón. Si hay, salen
+  // en la hoja en lugar del nombre del cerrajero.
   const firmantes = String(r.firmantes || '').split('\n').map((n) => n.trim()).filter(Boolean);
   // Con muchos renglones se juntan primero las filas, para achicar menos la letra.
   const compacta = r.detalle.length > 25 ? ' compacta' : '';
@@ -5251,7 +5252,7 @@ function construirRendicionA4Html(r) {
         </div>
       </div>
       <div class="rend-datos">
-        <div><span>${filasHoras ? 'Nombre' : 'Cerrajero'}</span>${escapeHtml(r.cerrajero_nombre)}${firmantes.length ? `<div class="rend-firmantes">${firmantes.map(escapeHtml).join('<br>')}</div>` : ''}</div>
+        <div><span>${filasHoras ? 'Nombre' : firmantes.length > 1 ? 'Cerrajeros' : 'Cerrajero'}</span>${(firmantes.length ? firmantes : [r.cerrajero_nombre]).map(escapeHtml).join('<br>')}</div>
         <div><span>Período que se rinde</span>${periodo}</div>
       </div>
       ${tabla('Duplicados', ['Descripción', '>Cant.', '>Base'], agrupar(deTipo('duplicado')))}
