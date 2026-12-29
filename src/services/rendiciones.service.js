@@ -384,7 +384,7 @@ function listar({ cerrajero_id, estado } = {}) {
 
 function obtener(id) {
   const rendicion = db
-    .prepare(`SELECT r.*, c.nombre AS cerrajero_nombre FROM rendiciones r JOIN cerrajeros c ON c.id = r.cerrajero_id WHERE r.id = ?`)
+    .prepare(`SELECT r.*, c.nombre AS cerrajero_nombre, c.firmantes FROM rendiciones r JOIN cerrajeros c ON c.id = r.cerrajero_id WHERE r.id = ?`)
     .get(id);
   if (!rendicion) return null;
   rendicion.detalle = db.prepare('SELECT * FROM rendicion_detalle WHERE rendicion_id = ? ORDER BY tipo DESC, id').all(id);

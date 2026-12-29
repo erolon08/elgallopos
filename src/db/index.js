@@ -97,6 +97,7 @@ ensureColumn('cerrajeros', 'valor_hora', 'REAL NOT NULL DEFAULT 0');
 ensureColumn('cerrajeros', 'cable_fijo', 'REAL NOT NULL DEFAULT 0');
 ensureColumn('cerrajeros', 'cable_desde', 'TEXT');
 ensureColumn('cerrajeros', 'cable_dias', 'INTEGER NOT NULL DEFAULT 20');
+ensureColumn('cerrajeros', 'firmantes', "TEXT NOT NULL DEFAULT ''");
 ensureColumn('agenda_trabajos', 'hora', 'INTEGER');
 ensureColumn('agenda_trabajos', 'minuto', 'INTEGER NOT NULL DEFAULT 0');
 ensureColumn('direcciones', 'horario', 'TEXT');

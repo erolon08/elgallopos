@@ -4361,6 +4361,7 @@ async function openCerrajero(id) {
     document.getElementById('cerDescuentoTarjeta').value = c.descuento_tarjeta_credito;
     document.getElementById('cerPagoManual').checked = !!c.pago_manual;
     document.getElementById('cerValorHora').value = c.valor_hora || 0;
+    document.getElementById('cerFirmantes').value = c.firmantes || '';
     document.getElementById('cerActivo').checked = !!c.activo;
   } else {
     document.getElementById('cerNombre').value = '';
@@ -4374,6 +4375,7 @@ async function openCerrajero(id) {
     document.getElementById('cerDescuentoTarjeta').value = 0;
     document.getElementById('cerPagoManual').checked = false;
     document.getElementById('cerValorHora').value = 0;
+    document.getElementById('cerFirmantes').value = '';
     document.getElementById('cerActivo').checked = true;
   }
   document.getElementById('cerrajeroModal').classList.add('open');
@@ -4397,6 +4399,7 @@ async function guardarCerrajero() {
     descuento_tarjeta_credito: Number(document.getElementById('cerDescuentoTarjeta').value) || 0,
     pago_manual: document.getElementById('cerPagoManual').checked,
     valor_hora: Number(document.getElementById('cerValorHora').value) || 0,
+    firmantes: document.getElementById('cerFirmantes').value,
     activo: document.getElementById('cerActivo').checked,
   };
   if (!payload.nombre) {
@@ -5202,8 +5205,7 @@ function construirRendicionA4Html(r) {
       .join('');
   };
   const filasServicios = deTipo('servicio')
-    .map((d) => `<tr><td>${escapeHtml(d.codigo || '')}</td><td>${descripcion(d)}</td>${num(d.cantidad)}${num(plata(d.monto_base), 'fuerte')}</tr>`)
-    .join('');
+    .map((d) => `<tr><td>${escapeHtml(d.codigo || '')}</td><td>${descripcion(d)}</td>${num(d.cantidad)}${num(plata(d.monto_base), 'fuerte')}</tr>`);
   const filasHoras = deTipo('horas')
     .map((d) => `<tr><td>${escapeHtml(d.descripcion)}</td>${num(money.format(d.cantidad))}${num(plata(d.monto_base))}${num(plata(d.monto_rendido), 'fuerte')}</tr>`)
     .join('');
@@ -5212,18 +5214,28 @@ function construirRendicionA4Html(r) {
     .join('');
 
   // columnas: la que empieza con ">" va alineada a la derecha, como sus números.
-  const tabla = (titulo, columnas, filas) =>
-    filas
-      ? `<h3>${titulo}</h3>
+  const soloTabla = (columnas, filas) => `
     <table class="a4-tabla">
       <thead><tr>${columnas.map((c) => (c[0] === '>' ? `<th class="a4-num">${c.slice(1)}</th>` : `<th>${c}</th>`)).join('')}</tr></thead>
       <tbody>${filas}</tbody>
-    </table>`
-      : '';
+    </table>`;
+  const tabla = (titulo, columnas, filas) => (filas ? `<h3>${titulo}</h3>${soloTabla(columnas, filas)}` : '');
+  // Una lista larga se parte en dos columnas: la hoja es siempre una sola, y
+  // así hay que achicar bastante menos la letra.
+  const tablaServicios = () => {
+    const columnas = ['Código', 'Descripción', '>Cant.', '>Base'];
+    if (filasServicios.length <= 45) return tabla('Servicios', columnas, filasServicios.join(''));
+    const mitad = Math.ceil(filasServicios.length / 2);
+    return `<h3>Servicios</h3><div class="rend-dos-columnas">${soloTabla(columnas, filasServicios.slice(0, mitad).join(''))}${soloTabla(columnas, filasServicios.slice(mitad).join(''))}</div>`;
+  };
   const redondeada = Math.abs(r.total_bruto - r.total_descuentos - r.total_pagar) >= 1;
+  // Se cargan en la ficha del cerrajero, un nombre por renglón.
+  const firmantes = String(r.firmantes || '').split('\n').map((n) => n.trim()).filter(Boolean);
+  // Con muchos renglones se juntan primero las filas, para achicar menos la letra.
+  const compacta = r.detalle.length > 25 ? ' compacta' : '';
 
   return `
-    <div class="a4-rendicion">
+    <div class="a4-rendicion${compacta}">
       <div class="a4-top">
         <div class="a4-empresa rend-empresa">
           <img src="${logo}" alt="">
@@ -5239,17 +5251,19 @@ function construirRendicionA4Html(r) {
         </div>
       </div>
       <div class="rend-datos">
-        <div><span>${filasHoras ? 'Nombre' : 'Cerrajero'}</span>${escapeHtml(r.cerrajero_nombre)}</div>
+        <div><span>${filasHoras ? 'Nombre' : 'Cerrajero'}</span>${escapeHtml(r.cerrajero_nombre)}${firmantes.length ? `<div class="rend-firmantes">${firmantes.map(escapeHtml).join('<br>')}</div>` : ''}</div>
         <div><span>Período que se rinde</span>${periodo}</div>
       </div>
       ${tabla('Duplicados', ['Descripción', '>Cant.', '>Base'], agrupar(deTipo('duplicado')))}
       ${tabla('Codificados', ['Descripción', '>Cant.', '>Base'], agrupar(deTipo('codificado')))}
-      ${tabla('Servicios', ['Código', 'Descripción', '>Cant.', '>Base'], filasServicios)}
+      ${tablaServicios()}
       ${tabla('Horas trabajadas', ['Descripción', '>Horas', '>Valor hora', '>Total'], filasHoras)}
       <div class="a4-abajo">
         <div class="a4-observaciones a4-recuadro-firma">
-          <div>Observaciones / Recibí conforme la suma acordada</div>
-          <div class="a4-firmas"><div class="a4-firma">Firma</div><div class="a4-firma">Aclaración</div></div>
+          <div>Observaciones / ${firmantes.length > 1 ? 'Recibimos' : 'Recibí'} conforme la suma acordada</div>
+          <div class="a4-firmas">${(firmantes.length ? firmantes.map((n) => `Firma ${escapeHtml(n)}`) : ['Firma', 'Aclaración'])
+            .map((texto) => `<div class="a4-firma">${texto}</div>`)
+            .join('')}</div>
         </div>
         <div class="rend-cuenta">
           ${filasCuenta}
@@ -7602,7 +7616,8 @@ function ajustarA4AUnaHoja() {
     return el.getBoundingClientRect().height <= A4_ALTO_PX;
   };
   if (!entra(1)) {
-    let chica = 0.4;
+    // La rendición sale siempre en una hoja, tenga los renglones que tenga.
+    let chica = el.querySelector('.a4-rendicion') ? 0.1 : 0.4;
     let grande = 1;
     for (let i = 0; i < 8; i++) {
       const media = (chica + grande) / 2;
@@ -7715,11 +7730,21 @@ async function descargarPdfDocumentoA4(tipo, doc) {
     await Promise.all(
       [...el.querySelectorAll('img')].map((img) => (img.complete ? null : new Promise((r) => (img.onload = img.onerror = r))))
     );
-    const canvas = await html2canvas(el, { backgroundColor: '#ffffff', scale: 2 });
-    const pdf = new window.jspdf.jsPDF({ unit: 'mm', format: 'a4', orientation: 'portrait' });
     const margen = 10;
     const anchoUtil = 210 - margen * 2;
     const altoUtil = 297 - margen * 2;
+    // La rendición va siempre en una sola hoja: si es muy larga se arma más
+    // ancha, hasta que tenga la proporción de la A4 (al pasarla a la hoja
+    // queda todo más chico). Las demás se siguen cortando en páginas.
+    let ancho = 800;
+    if (tipo === 'rendicion') {
+      while (el.offsetHeight / ancho > altoUtil / anchoUtil && ancho < 8000) {
+        ancho += 20;
+        el.style.width = ancho + 'px';
+      }
+    }
+    const canvas = await html2canvas(el, { backgroundColor: '#ffffff', scale: Math.min(2, 2800 / ancho) });
+    const pdf = new window.jspdf.jsPDF({ unit: 'mm', format: 'a4', orientation: 'portrait' });
     const pxPorMm = canvas.width / anchoUtil;
     const altoPaginaPx = Math.floor(altoUtil * pxPorMm);
     for (let y = 0, pagina = 0; y < canvas.height; y += altoPaginaPx, pagina++) {

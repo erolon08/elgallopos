@@ -3,6 +3,14 @@ const db = require('../db');
 
 const router = express.Router();
 
+// Un nombre por renglón, sin espacios de más ni renglones vacíos.
+const limpiarFirmantes = (texto) =>
+  String(texto || '')
+    .split('\n')
+    .map((n) => n.trim().replace(/\s+/g, ' '))
+    .filter(Boolean)
+    .join('\n');
+
 router.get('/', (req, res) => {
   const { todos } = req.query;
   const sql = todos === '1' ? 'SELECT * FROM cerrajeros ORDER BY nombre' : 'SELECT * FROM cerrajeros WHERE activo = 1 ORDER BY nombre';
@@ -10,14 +18,14 @@ router.get('/', (req, res) => {
 });
 
 router.post('/', (req, res) => {
-  const { nombre, porcentaje_rendicion, porcentaje_urgencia, aporte_fijo, estacionamiento_fijo, cable_fijo, cable_desde, cable_dias, descuento_tarjeta_credito, pago_manual, valor_hora } = req.body;
+  const { nombre, porcentaje_rendicion, porcentaje_urgencia, aporte_fijo, estacionamiento_fijo, cable_fijo, cable_desde, cable_dias, descuento_tarjeta_credito, pago_manual, valor_hora, firmantes } = req.body;
   if (!nombre || !nombre.trim()) {
     return res.status(400).json({ error: 'El nombre es obligatorio' });
   }
   const info = db
     .prepare(
-      `INSERT INTO cerrajeros (nombre, porcentaje_rendicion, porcentaje_urgencia, aporte_fijo, estacionamiento_fijo, cable_fijo, cable_desde, cable_dias, descuento_tarjeta_credito, pago_manual, valor_hora)
-       VALUES (@nombre, @porcentaje_rendicion, @porcentaje_urgencia, @aporte_fijo, @estacionamiento_fijo, @cable_fijo, @cable_desde, @cable_dias, @descuento_tarjeta_credito, @pago_manual, @valor_hora)`
+      `INSERT INTO cerrajeros (nombre, porcentaje_rendicion, porcentaje_urgencia, aporte_fijo, estacionamiento_fijo, cable_fijo, cable_desde, cable_dias, descuento_tarjeta_credito, pago_manual, valor_hora, firmantes)
+       VALUES (@nombre, @porcentaje_rendicion, @porcentaje_urgencia, @aporte_fijo, @estacionamiento_fijo, @cable_fijo, @cable_desde, @cable_dias, @descuento_tarjeta_credito, @pago_manual, @valor_hora, @firmantes)`
     )
     .run({
       nombre: nombre.trim(),
@@ -31,6 +39,7 @@ router.post('/', (req, res) => {
       descuento_tarjeta_credito: Number(descuento_tarjeta_credito) || 0,
       pago_manual: pago_manual ? 1 : 0,
       valor_hora: Number(valor_hora) || 0,
+      firmantes: limpiarFirmantes(firmantes),
     });
   res.status(201).json(db.prepare('SELECT * FROM cerrajeros WHERE id = ?').get(info.lastInsertRowid));
 });
@@ -40,13 +49,14 @@ router.put('/:id', (req, res) => {
   const cerrajero = db.prepare('SELECT * FROM cerrajeros WHERE id = ?').get(id);
   if (!cerrajero) return res.status(404).json({ error: 'Cerrajero no encontrado' });
 
-  const { nombre, porcentaje_rendicion, porcentaje_urgencia, aporte_fijo, estacionamiento_fijo, cable_fijo, cable_desde, cable_dias, descuento_tarjeta_credito, pago_manual, valor_hora, activo } = req.body;
+  const { nombre, porcentaje_rendicion, porcentaje_urgencia, aporte_fijo, estacionamiento_fijo, cable_fijo, cable_desde, cable_dias, descuento_tarjeta_credito, pago_manual, valor_hora, firmantes, activo } = req.body;
   db.prepare(
     `UPDATE cerrajeros SET
        nombre = @nombre, porcentaje_rendicion = @porcentaje_rendicion, porcentaje_urgencia = @porcentaje_urgencia,
        aporte_fijo = @aporte_fijo, estacionamiento_fijo = @estacionamiento_fijo,
        cable_fijo = @cable_fijo, cable_desde = @cable_desde, cable_dias = @cable_dias,
-       descuento_tarjeta_credito = @descuento_tarjeta_credito, pago_manual = @pago_manual, valor_hora = @valor_hora, activo = @activo
+       descuento_tarjeta_credito = @descuento_tarjeta_credito, pago_manual = @pago_manual, valor_hora = @valor_hora,
+       firmantes = @firmantes, activo = @activo
      WHERE id = @id`
   ).run({
     id,
@@ -62,6 +72,7 @@ router.put('/:id', (req, res) => {
       descuento_tarjeta_credito != null ? Number(descuento_tarjeta_credito) : cerrajero.descuento_tarjeta_credito,
     pago_manual: pago_manual != null ? (pago_manual ? 1 : 0) : cerrajero.pago_manual,
     valor_hora: valor_hora != null ? Number(valor_hora) || 0 : cerrajero.valor_hora,
+    firmantes: firmantes != null ? limpiarFirmantes(firmantes) : cerrajero.firmantes,
     activo: activo != null ? (activo ? 1 : 0) : cerrajero.activo,
   });
   res.json(db.prepare('SELECT * FROM cerrajeros WHERE id = ?').get(id));

@@ -245,6 +245,10 @@ CREATE TABLE IF NOT EXISTS cerrajeros (
   -- Quien cobra por hora (ej. limpieza): "Generar rendición" pide solo la
   -- cantidad de horas y paga horas × valor_hora. 0 = no cobra por hora.
   valor_hora REAL NOT NULL DEFAULT 0,
+  -- Quiénes figuran y firman en la hoja de rendición, un nombre por renglón
+  -- (ej. dos personas que trabajan bajo el mismo cerrajero). Vacío = una
+  -- sola firma con su aclaración.
+  firmantes TEXT NOT NULL DEFAULT '',
   activo INTEGER NOT NULL DEFAULT 1,
   creado_en TEXT NOT NULL DEFAULT (datetime('now','localtime'))
 );
