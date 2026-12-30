@@ -685,6 +685,50 @@ function serviciosPorMes({ meses = 3, excluir = [] } = {}) {
   };
 }
 
+// Cada producto vendido en el período, para el Excel del Resumen: el mismo
+// corte y el mismo cálculo que "Productos" en productosVsServicios (sin las
+// familias de servicio), así el total del Excel es el que se ve en pantalla.
+function productosVendidos({ desde, hasta }) {
+  const { sql, params } = condicionRango('v.cobrado_en', { desde, hasta });
+  const productos = db
+    .prepare(
+      `SELECT p.codigo, p.descripcion, p.stock_actual, f.nombre AS familia, f.nombre, f.usa_mano_obra,
+              SUM(vi.cantidad) AS cantidad,
+              SUM((vi.cantidad * vi.precio_unitario - COALESCE(vi.descuento, 0))
+                  * CASE WHEN v.subtotal > 0 THEN (v.total - ${SQL_CANJE_DE_VENTA}) / v.subtotal ELSE 0 END) AS importe
+       FROM venta_items vi
+       JOIN ventas v ON v.id = vi.venta_id
+       JOIN productos p ON p.id = vi.producto_id
+       JOIN familias f ON f.id = p.familia_id
+       WHERE v.estado = 'cobrada' ${sql}
+       GROUP BY p.id
+       ORDER BY importe DESC, cantidad DESC`
+    )
+    .all(params)
+    .filter((p) => !esFamiliaServicio(p));
+  return {
+    productos,
+    cantidad: productos.reduce((a, p) => a + p.cantidad, 0),
+    importe: productos.reduce((a, p) => a + p.importe, 0),
+  };
+}
+
+function exportarFilasProductosVendidos({ desde, hasta }) {
+  const r = productosVendidos({ desde, hasta });
+  const centavos = (n) => Math.round(n * 100) / 100;
+  const fila = (codigo, producto, familia, cantidad, importe, stock) => ({
+    'Código': codigo,
+    Producto: producto,
+    Familia: familia,
+    'Unidades vendidas': centavos(cantidad),
+    'Importe vendido': centavos(importe),
+    'Stock actual': stock,
+  });
+  const filas = r.productos.map((p) => fila(p.codigo, p.descripcion, p.familia, p.cantidad, p.importe, p.stock_actual));
+  filas.push(fila('', 'TOTAL', '', r.cantidad, r.importe, ''));
+  return filas;
+}
+
 // Lo vendido mes a mes (todo, productos y servicios, con el mismo cálculo
 // que productosVsServicios) de los últimos `meses` meses, para ver si las
 // ventas vienen en alza o en baja. Dos comparaciones parejas en días:
@@ -741,6 +785,7 @@ function ventasPorMes({ meses = 6 } = {}) {
 }
 
 module.exports = {
+  exportarFilasProductosVendidos,
   serviciosPorMes,
   ventasPorMes,
   dashboard,

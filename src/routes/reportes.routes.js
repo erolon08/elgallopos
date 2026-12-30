@@ -74,6 +74,28 @@ router.get('/ventas-por-familia', (req, res) => {
   res.json(reportesService.ventasPorFamilia({ desde, hasta, familia_ids: String(familias || '').split(',').filter(Boolean) }));
 });
 
+router.get('/exportar-productos-vendidos', (req, res) => {
+  const { desde, hasta } = req.query;
+  const filas = reportesService.exportarFilasProductosVendidos({ desde, hasta });
+  const hoja = XLSX.utils.json_to_sheet(filas);
+  hoja['!cols'] = [{ wch: 16 }, { wch: 55 }, { wch: 24 }, { wch: 18 }, { wch: 18 }, { wch: 13 }];
+  // Filtros en los títulos, sin incluir la fila del TOTAL.
+  hoja['!autofilter'] = { ref: `A1:F${Math.max(1, filas.length)}` };
+  // Miles separados en unidades (D) e importe (E).
+  filas.forEach((_, i) => {
+    hoja[`D${i + 2}`].z = '#,##0.##';
+    hoja[`E${i + 2}`].z = '#,##0';
+  });
+  const libro = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(libro, hoja, 'Productos vendidos');
+  const buffer = XLSX.write(libro, { type: 'buffer', bookType: 'xlsx' });
+  // Las fechas vienen de la URL: en el nombre solo números y guiones.
+  const limpia = (f, vacio) => String(f || '').replace(/[^\d-]/g, '') || vacio;
+  res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  res.setHeader('Content-Disposition', `attachment; filename="productos_vendidos_${limpia(desde, 'inicio')}_a_${limpia(hasta, 'hoy')}.xlsx"`);
+  res.send(buffer);
+});
+
 router.get('/resumen-gastos', (req, res) => {
   const { desde, hasta } = req.query;
   res.json(reportesService.resumenGastos({ desde, hasta }));

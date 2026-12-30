@@ -9355,6 +9355,19 @@ function descargarExcelResumenVentas() {
   if (hasta) params.set('hasta', hasta);
   window.open('/api/ventas/exportar?' + params.toString(), '_blank');
 }
+// Cada producto vendido entre las fechas elegidas, con unidades e importe.
+function descargarExcelProductosVendidos() {
+  const desde = document.getElementById('resVentasDesde').value;
+  const hasta = document.getElementById('resVentasHasta').value;
+  if (desde && hasta && desde > hasta) {
+    alert('La fecha "Desde" es posterior a la fecha "Hasta".');
+    return;
+  }
+  const params = new URLSearchParams();
+  if (desde) params.set('desde', desde);
+  if (hasta) params.set('hasta', hasta);
+  window.open('/api/reportes/exportar-productos-vendidos?' + params.toString(), '_blank');
+}
 async function verResumenVentasA4() {
   if (!ultimoResumenVentas) await cargarResumenVentas();
   const r = ultimoResumenVentas;
