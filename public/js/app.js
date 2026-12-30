@@ -8073,7 +8073,11 @@ async function cargarLineasVentaEnCarrito(venta) {
 // ============================================================
 // VENTAS — historial
 // ============================================================
+// Se busca a medida que se escribe: si la respuesta de una búsqueda vieja
+// llega después que la última, se descarta.
+let ventasPedidoActual = 0;
 async function cargarVentasHistorial() {
+  const pedido = ++ventasPedidoActual;
   const params = new URLSearchParams();
   const desde = document.getElementById('ventasDesde').value;
   const hasta = document.getElementById('ventasHasta').value;
@@ -8082,6 +8086,7 @@ async function cargarVentasHistorial() {
   const cerrajero_id = document.getElementById('ventasCerrajero').value;
   const patente = document.getElementById('ventasPatente').value.trim();
   const dni = document.getElementById('ventasDni').value.trim();
+  const codigo = document.getElementById('ventasCodigo').value.trim();
   if (desde) params.set('fecha_desde', desde);
   if (hasta) params.set('fecha_hasta', hasta);
   if (numero) params.set('numero', numero);
@@ -8089,12 +8094,15 @@ async function cargarVentasHistorial() {
   if (cerrajero_id) params.set('cerrajero_id', cerrajero_id);
   if (patente) params.set('patente', patente);
   if (dni) params.set('dni', dni);
+  if (codigo) params.set('codigo', codigo);
   if (configCache.mostrar_anuladas_ventas) params.set('incluir_anuladas', '1');
 
   const [rows, totales] = await Promise.all([
     fetch('/api/ventas?' + params.toString()).then((r) => r.json()),
     fetch('/api/ventas/total?' + params.toString()).then((r) => r.json()),
   ]);
+  if (pedido !== ventasPedidoActual) return;
+  renderResumenCodigoVentas(codigo, totales.codigo, rows.length);
   document.getElementById('ventasTotalFacturado').textContent =
     `Total facturado: $ ${money.format(totales.total)} (${totales.cantidad} venta${totales.cantidad === 1 ? '' : 's'})`;
 
@@ -8105,6 +8113,24 @@ async function cargarVentasHistorial() {
     return;
   }
   rows.forEach((v) => tbody.appendChild(filaVentaHistorial(v)));
+}
+// Buscando por código: cuánto se vendió de ese código, aparte del total de
+// los tickets (que puede incluir otras cosas).
+function renderResumenCodigoVentas(codigo, r, listadas) {
+  const caja = document.getElementById('ventasCodigoResumen');
+  document.getElementById('ventasThTotal').textContent = codigo ? 'Total del ticket' : 'Total';
+  document.getElementById('ventasTotalFacturado').style.display = codigo ? 'none' : 'inline-block';
+  caja.style.display = codigo ? '' : 'none';
+  if (!codigo || !r) return;
+  if (!r.producto) {
+    caja.innerHTML = `No hay ningún producto con el código <b>${escapeHtml(codigo)}</b>.`;
+    return;
+  }
+  const unidades = Number(r.unidades).toLocaleString('es-AR', { maximumFractionDigits: 2 });
+  caja.innerHTML =
+    `Con el código <b>${escapeHtml(r.producto.codigo)}</b> (${escapeHtml(r.producto.descripcion)}) se vendió ` +
+    `<b>${moneyStr(r.importe)}</b>: ${unidades} ${Number(r.unidades) === 1 ? 'unidad' : 'unidades'} en ${r.ventas} ${r.ventas === 1 ? 'venta' : 'ventas'}.` +
+    (listadas >= 300 ? ' Abajo se ven las últimas 300: para verlas todas, elegí fechas o descargá el Excel.' : '');
 }
 function filaVentaHistorial(v) {
   // El puesto VENTA solo puede consultar el historial (buscar un ticket),
@@ -8140,7 +8166,12 @@ function filaVentaHistorial(v) {
     : '';
   // Abreviada con "..." y puntos suspensivos por CSS (celda angosta), con el
   // texto completo en el title para verlo pasando el mouse por encima.
-  const descripcionCelda = v.descripcion_items
+  // Buscando por código se ve entero, y solo lo que salió con ese código.
+  const descripcionCelda = v.lineas_codigo
+    ? v.lineas_codigo
+        .map((l) => `<div>${escapeHtml(l.descripcion)} <span class="small">× ${Number(l.cantidad).toLocaleString('es-AR')}</span> — <b>${moneyStr(l.importe)}</b></div>`)
+        .join('')
+    : v.descripcion_items
     ? `<span class="celda-abreviada" title="${escapeHtml(v.descripcion_items)}">${escapeHtml(v.descripcion_items)}</span>`
     : '—';
   tr.innerHTML = `
@@ -8304,7 +8335,7 @@ document.getElementById('btnBuscarVentas').addEventListener('click', cargarVenta
 ['ventasDesde', 'ventasHasta', 'ventasCerrajero'].forEach((id) =>
   document.getElementById(id).addEventListener('change', cargarVentasHistorial)
 );
-['ventasNumero', 'ventasCliente', 'ventasPatente'].forEach((id) =>
+['ventasNumero', 'ventasCodigo', 'ventasCliente', 'ventasPatente'].forEach((id) =>
   document.getElementById(id).addEventListener('input', cargarVentasHistorial)
 );
 
@@ -8316,6 +8347,8 @@ function descargarExcelVentas() {
   if (desde) params.set('desde', desde);
   if (hasta) params.set('hasta', hasta);
   if (cerrajero_id) params.set('cerrajero_id', cerrajero_id);
+  const codigo = document.getElementById('ventasCodigo').value.trim();
+  if (codigo) params.set('codigo', codigo);
   window.open('/api/ventas/exportar?' + params.toString(), '_blank');
 }
 

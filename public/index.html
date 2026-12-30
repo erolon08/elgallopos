@@ -911,22 +911,24 @@
             <div class="field"><label>Desde</label><input id="ventasDesde" type="date"></div>
             <div class="field"><label>Hasta</label><input id="ventasHasta" type="date"></div>
             <div class="field"><label>N° de venta</label><input id="ventasNumero" placeholder="ej: 000184"></div>
+            <div class="field"><label>Código de producto</label><input id="ventasCodigo" placeholder="ej: 1005" autocomplete="off"></div>
             <div class="field"><label>Cliente</label><input id="ventasCliente" placeholder="Nombre del cliente"></div>
             <div class="field"><label>Cerrajero</label><select id="ventasCerrajero"><option value="">Todos</option></select></div>
             <div class="field"><label>Patente</label><input id="ventasPatente" placeholder="AB123CD"></div>
             <div class="field"><label>DNI</label><input id="ventasDni" placeholder="ej: 30423965"></div>
             <button class="btn primary" id="btnBuscarVentas">Buscar</button>
           </div>
+          <div class="notice" id="ventasCodigoResumen" style="display:none;margin-bottom:12px;font-size:15px"></div>
           <div class="table-wrap">
             <table>
-              <thead><tr><th>N°</th><th>Hora</th><th>Cliente</th><th>Descripción</th><th>Comprobante</th><th>Pago</th><th>Total</th><th>Estado</th><th></th></tr></thead>
+              <thead><tr><th>N°</th><th>Hora</th><th>Cliente</th><th>Descripción</th><th>Comprobante</th><th>Pago</th><th id="ventasThTotal">Total</th><th>Estado</th><th></th></tr></thead>
               <tbody id="ventasBody"></tbody>
             </table>
           </div>
           <div class="notice" style="margin-top:12px">Podés cambiar el cerrajero de una línea ya vendida o anular la venta (devuelve el stock) desde "Ver detalle".</div>
           <div class="status s-ok" id="ventasTotalFacturado" style="margin-top:14px;font-size:15px;display:inline-block">Total facturado: $ 0</div>
           <div class="toolbar" style="margin-top:10px">
-            <button class="btn outline" onclick="descargarExcelVentas()">⬇️ Descargar Excel (usa las fechas Desde/Hasta de arriba)</button>
+            <button class="btn outline" onclick="descargarExcelVentas()">⬇️ Descargar Excel (usa las fechas, el cerrajero y el código de arriba)</button>
           </div>
         </div>
       </section>

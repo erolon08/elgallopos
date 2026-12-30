@@ -6,7 +6,7 @@ const { emitVentaEvent } = require('../sockets');
 const router = express.Router();
 
 router.get('/', (req, res) => {
-  const { fecha_desde, fecha_hasta, cliente_id, cliente, patente, cerrajero_id, estado, numero, dni, incluir_anuladas } = req.query;
+  const { fecha_desde, fecha_hasta, cliente_id, cliente, patente, cerrajero_id, estado, numero, dni, codigo, incluir_anuladas } = req.query;
   res.json(
     ventasService.listar({
       fecha_desde,
@@ -18,6 +18,7 @@ router.get('/', (req, res) => {
       estado,
       numero,
       dni,
+      codigo,
       incluir_anuladas,
     })
   );
@@ -27,7 +28,7 @@ router.get('/', (req, res) => {
 // mostrar el monto total de la selección (no solo de las filas visibles en
 // pantalla). Va antes de "/:id" para no ser tapada por esa ruta.
 router.get('/total', (req, res) => {
-  const { fecha_desde, fecha_hasta, cliente_id, cliente, patente, cerrajero_id, estado, numero, dni, incluir_anuladas } = req.query;
+  const { fecha_desde, fecha_hasta, cliente_id, cliente, patente, cerrajero_id, estado, numero, dni, codigo, incluir_anuladas } = req.query;
   res.json(
     ventasService.totalFacturado({
       fecha_desde,
@@ -39,14 +40,15 @@ router.get('/total', (req, res) => {
       estado,
       numero,
       dni,
+      codigo,
       incluir_anuladas,
     })
   );
 });
 
 router.get('/exportar', (req, res) => {
-  const { desde, hasta, cerrajero_id } = req.query;
-  const filas = ventasService.exportarFilas({ desde, hasta, cerrajero_id: cerrajero_id ? Number(cerrajero_id) : undefined });
+  const { desde, hasta, cerrajero_id, codigo } = req.query;
+  const filas = ventasService.exportarFilas({ desde, hasta, cerrajero_id: cerrajero_id ? Number(cerrajero_id) : undefined, codigo });
   const hoja = XLSX.utils.json_to_sheet(filas);
   const libro = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(libro, hoja, 'Ventas');

@@ -223,7 +223,7 @@ function obtener(id) {
 
 // Arma el WHERE de la búsqueda de ventas (usado tanto para listar() como
 // para totalFacturado(), así los dos respetan siempre los mismos filtros).
-function condicionesVentas({ fecha_desde, fecha_hasta, cliente_id, cliente, patente, cerrajero_id, estado, numero, dni, incluir_anuladas }) {
+function condicionesVentas({ fecha_desde, fecha_hasta, cliente_id, cliente, patente, cerrajero_id, estado, numero, dni, codigo, incluir_anuladas }) {
   let sql = 'WHERE 1 = 1';
   const params = {};
   // Filtra por la fecha en que se COBRÓ (no en que se creó el registro): una
@@ -259,6 +259,12 @@ function condicionesVentas({ fecha_desde, fecha_hasta, cliente_id, cliente, pate
   if (dni) {
     sql += ' AND cl.documento LIKE @dni';
     params.dni = `%${dni}%`;
+  }
+  // El código tiene que ser ese y no uno parecido (1005 no trae 10050 ni
+  // 21005): se usa para saber cuánto se vendió con ese código.
+  if (codigo) {
+    sql += ' AND vi.producto_id IN (SELECT id FROM productos WHERE codigo = @codigo COLLATE NOCASE)';
+    params.codigo = codigo;
   }
   if (cerrajero_id) {
     sql += ' AND vi.cerrajero_id = @cerrajero_id';
@@ -304,7 +310,52 @@ function listar(filtros = {}) {
     ${condiciones}
     GROUP BY v.id ORDER BY COALESCE(v.cobrado_en, v.creado_en) DESC LIMIT 300
   `;
-  return db.prepare(sql).all(params);
+  const ventas = db.prepare(sql).all(params);
+  if (!filtros.codigo) return ventas;
+  // Buscando por código, cada venta lleva además las líneas de ese código
+  // (qué se vendió, cuánto y a cuánto), sin el resto de lo que tenga el ticket.
+  const lineas = db.prepare(
+    `SELECT vi.descripcion, vi.cantidad, ${SQL_IMPORTE_LINEA} AS importe
+     FROM venta_items vi JOIN ventas v ON v.id = vi.venta_id JOIN productos p ON p.id = vi.producto_id
+     WHERE vi.venta_id = @venta_id AND p.codigo = @codigo COLLATE NOCASE ${filtros.cerrajero_id ? 'AND vi.cerrajero_id = @cerrajero_id' : ''}
+     ORDER BY vi.id`
+  );
+  return ventas.map((v) => {
+    const p = { venta_id: v.id, codigo: filtros.codigo };
+    if (filtros.cerrajero_id) p.cerrajero_id = filtros.cerrajero_id;
+    return { ...v, lineas_codigo: lineas.all(p) };
+  });
+}
+
+// Lo que entró por una línea: con su descuento, la parte que le toca del
+// descuento general y sin lo pagado con Canje. Es la misma cuenta que usan
+// los reportes de productos, para que los números coincidan.
+const SQL_IMPORTE_LINEA = `(vi.cantidad * vi.precio_unitario - COALESCE(vi.descuento, 0))
+  * CASE WHEN v.subtotal > 0
+      THEN (v.total - COALESCE((SELECT SUM(vp.monto) FROM venta_pagos vp WHERE vp.venta_id = v.id AND vp.forma_pago = 'Canje'), 0)) / v.subtotal
+      ELSE 0 END`;
+
+// Cuánto se vendió de un código en TODA la selección (no solo en las 300
+// ventas que se listan). Las anuladas no cuentan, aunque se estén mostrando.
+function totalPorCodigo(filtros) {
+  const producto = db.prepare('SELECT codigo, descripcion FROM productos WHERE codigo = ? COLLATE NOCASE').get(filtros.codigo);
+  if (!producto) return { producto: null, unidades: 0, importe: 0, ventas: 0 };
+  const { sql: condiciones, params } = condicionesVentas(filtros);
+  // DISTINCT: el JOIN con vehículos repite la línea si el cliente tiene varios.
+  const r = db
+    .prepare(
+      `SELECT COALESCE(SUM(t.cantidad), 0) AS unidades, COALESCE(SUM(t.importe), 0) AS importe, COUNT(DISTINCT t.venta_id) AS ventas
+       FROM (
+         SELECT DISTINCT vi.id, vi.venta_id, vi.cantidad, ${SQL_IMPORTE_LINEA} AS importe
+         FROM ventas v
+         JOIN venta_items vi ON vi.venta_id = v.id
+         LEFT JOIN clientes cl ON cl.id = v.cliente_id
+         LEFT JOIN vehiculos veh ON veh.cliente_id = v.cliente_id
+         ${condiciones} AND v.estado = 'cobrada'
+       ) t`
+    )
+    .get(params);
+  return { producto, ...r };
 }
 
 // Total facturado y cantidad de ventas para los mismos filtros que listar(),
@@ -327,13 +378,14 @@ function totalFacturado(filtros = {}) {
       GROUP BY v.id
     ) t
   `;
-  return db.prepare(sql).get(params);
+  const r = db.prepare(sql).get(params);
+  return filtros.codigo ? { ...r, codigo: totalPorCodigo(filtros) } : r;
 }
 
 // Un renglón por línea de venta (no por venta), para exportar a Excel: permite
 // filtrar/pivotear en la planilla por producto, cerrajero, forma de pago, etc.
 // para armar una rendición puntual sin depender de este sistema.
-function exportarFilas({ desde, hasta, cerrajero_id }) {
+function exportarFilas({ desde, hasta, cerrajero_id, codigo }) {
   const params = {};
   let cond = "WHERE v.estado = 'cobrada'";
   if (desde) {
@@ -347,6 +399,10 @@ function exportarFilas({ desde, hasta, cerrajero_id }) {
   if (cerrajero_id) {
     cond += ' AND vi.cerrajero_id = @cerrajero_id';
     params.cerrajero_id = cerrajero_id;
+  }
+  if (codigo) {
+    cond += ' AND p.codigo = @codigo COLLATE NOCASE';
+    params.codigo = codigo;
   }
 
   const pagosPorVenta = {};
