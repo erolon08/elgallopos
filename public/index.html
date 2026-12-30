@@ -269,6 +269,25 @@
         </div>
 
         <div class="card" style="margin-bottom:14px">
+          <div class="section-title"><h3>📈 Ventas por mes: ¿subimos o bajamos?</h3></div>
+          <div class="toolbar" style="align-items:flex-end">
+            <div class="field"><label>Mostrar</label>
+              <select id="resMesMeses" onchange="cargarVentasPorMes()">
+                <option value="3">Últimos 3 meses</option>
+                <option value="6" selected>Últimos 6 meses</option>
+                <option value="12">Últimos 12 meses</option>
+              </select>
+            </div>
+            <div class="botonera-tabs" id="resMesTabs">
+              <button class="active" data-ver="todo" onclick="verVentasPorMes('todo')">Todas las ventas</button>
+              <button data-ver="productos" onclick="verVentasPorMes('productos')">📦 Solo productos</button>
+              <button data-ver="servicios" onclick="verVentasPorMes('servicios')">🔧 Solo servicios</button>
+            </div>
+          </div>
+          <div id="resMesResultado" style="margin-top:14px"></div>
+        </div>
+
+        <div class="card" style="margin-bottom:14px">
           <div class="section-title"><h3>Resumen de Rendiciones de cerrajeros</h3></div>
           <div class="toolbar">
             <div class="field"><label>Desde</label><input id="resRendDesde" type="date"></div>

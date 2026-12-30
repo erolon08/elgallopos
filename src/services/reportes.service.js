@@ -685,8 +685,64 @@ function serviciosPorMes({ meses = 3, excluir = [] } = {}) {
   };
 }
 
+// Lo vendido mes a mes (todo, productos y servicios, con el mismo cálculo
+// que productosVsServicios) de los últimos `meses` meses, para ver si las
+// ventas vienen en alza o en baja. Dos comparaciones parejas en días:
+//  - lo que va del mes contra los mismos días del mes anterior;
+//  - los últimos 91 días contra los 91 anteriores: son 13 semanas justas, así
+//    los dos períodos tienen la misma cantidad de sábados y domingos.
+// Lo anterior a la primera venta cargada no se compara: no es que se vendió
+// $0, es que todavía no se usaba el sistema.
+const DIAS_TENDENCIA = 91;
+const DIAS_TOLERANCIA_INICIO = 5; // el mes pudo arrancar con feriado o domingo
+function ventasPorMes({ meses = 6 } = {}) {
+  const n = Math.min(24, Math.max(1, Math.floor(Number(meses)) || 6));
+  const dos = (x) => String(x).padStart(2, '0');
+  const iso = (d) => `${d.getFullYear()}-${dos(d.getMonth() + 1)}-${dos(d.getDate())}`;
+  const ahora = new Date();
+  const hoy = new Date(ahora.getFullYear(), ahora.getMonth(), ahora.getDate());
+  const haceDias = (dias) => new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate() - dias);
+  const primera = db.prepare("SELECT MIN(date(cobrado_en)) AS f FROM ventas WHERE estado = 'cobrada'").get().f;
+  // ¿Ya se cargaban ventas cuando empezó este período?
+  const conHistoria = (desde) => {
+    if (!primera) return false;
+    const limite = new Date(desde.getFullYear(), desde.getMonth(), desde.getDate() + DIAS_TOLERANCIA_INICIO);
+    return primera <= iso(limite);
+  };
+  const enRango = (desde, hasta) => {
+    const r = productosVsServicios({ desde: iso(desde), hasta: iso(hasta) });
+    return {
+      desde: iso(desde),
+      hasta: iso(hasta),
+      completo: conHistoria(desde),
+      todo: { total: r.total, cantidad: r.productos.cantidad + r.servicios.cantidad + r.sinFamilia.cantidad },
+      productos: r.productos,
+      servicios: r.servicios,
+    };
+  };
+
+  const lista = [];
+  for (let i = n - 1; i >= 0; i--) {
+    const inicio = new Date(hoy.getFullYear(), hoy.getMonth() - i, 1);
+    const fin = i === 0 ? hoy : new Date(inicio.getFullYear(), inicio.getMonth() + 1, 0);
+    if (i > 0 && (!primera || iso(fin) < primera)) continue; // antes de empezar a usar el sistema
+    lista.push({ mes: iso(inicio).slice(0, 7), en_curso: i === 0, ...enRango(inicio, fin) });
+  }
+  const inicioAnterior = new Date(hoy.getFullYear(), hoy.getMonth() - 1, 1);
+  const diasMesAnterior = new Date(hoy.getFullYear(), hoy.getMonth(), 0).getDate();
+  const finAnterior = new Date(inicioAnterior.getFullYear(), inicioAnterior.getMonth(), Math.min(hoy.getDate(), diasMesAnterior));
+  return {
+    primera_venta: primera || null,
+    meses: lista,
+    mismoPeriodoAnterior: enRango(inicioAnterior, finAnterior),
+    ultimos: enRango(haceDias(DIAS_TENDENCIA - 1), hoy),
+    anteriores: enRango(haceDias(DIAS_TENDENCIA * 2 - 1), haceDias(DIAS_TENDENCIA)),
+  };
+}
+
 module.exports = {
   serviciosPorMes,
+  ventasPorMes,
   dashboard,
   aniosDisponibles,
   consultaProducto,

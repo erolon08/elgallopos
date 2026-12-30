@@ -8985,6 +8985,7 @@ function resCerrTodos() {
 function inicializarResumen() {
   renderResFamLista();
   cargarListaCerrajerosResumen();
+  cargarVentasPorMes();
   if (document.getElementById('resVentasDesde').value) return; // ya se inicializó antes, no pisar lo que eligió el usuario
   const hoy = new Date();
   const primerDiaMes = new Date(hoy.getFullYear(), hoy.getMonth(), 1).toISOString().slice(0, 10);
@@ -8997,6 +8998,192 @@ function inicializarResumen() {
   cargarResumenRendiciones();
   cargarResumenGastos();
   cargarServiciosPorMes();
+}
+
+// --- Ventas por mes: ¿subimos o bajamos? ---
+let ventasPorMesActual = null; // última respuesta del server; las pestañas solo la redibujan
+let ventasPorMesVer = 'todo';
+const VENTAS_POR_MES = {
+  todo: { color: '#7d4fc9', que: 'las ventas' },
+  productos: { color: '#257de0', que: 'las ventas de productos' },
+  servicios: { color: '#b8650a', que: 'las ventas de servicios' },
+};
+
+async function cargarVentasPorMes() {
+  const meses = document.getElementById('resMesMeses').value;
+  try {
+    const res = await fetch('/api/reportes/ventas-por-mes?meses=' + encodeURIComponent(meses));
+    if (!res.ok) throw new Error();
+    ventasPorMesActual = await res.json();
+  } catch {
+    document.getElementById('resMesResultado').innerHTML = '<p class="small">No se pudo cargar.</p>';
+    return;
+  }
+  renderVentasPorMes();
+}
+
+function verVentasPorMes(ver) {
+  ventasPorMesVer = ver;
+  document.querySelectorAll('#resMesTabs button').forEach((b) => b.classList.toggle('active', b.dataset.ver === ver));
+  renderVentasPorMes();
+}
+
+// Importes cortos para el gráfico ("12,3 M", "850 mil"), todos en la misma
+// unidad según el más grande: mezclar millones con miles confunde.
+function formatoCorto(maximo) {
+  if (maximo >= 1e6) return { sufijo: ' M', nombre: 'millones de pesos', numero: (n) => (n / 1e6).toLocaleString('es-AR', { maximumFractionDigits: 1 }) };
+  return { sufijo: ' mil', nombre: 'miles de pesos', numero: (n) => (n / 1000).toLocaleString('es-AR', { maximumFractionDigits: maximo >= 10000 ? 0 : 1 }) };
+}
+
+// Una barra por mes. El mes en curso va más claro porque todavía no terminó.
+// Pasando el mouse por la columna se ve el detalle; los números exactos están
+// en la tabla de abajo.
+function graficoVentasPorMes(meses, ver) {
+  // En el celular se dibuja más angosto, para que la letra no quede diminuta.
+  const W = window.innerWidth <= 760 ? 380 : 640;
+  const H = 250, izq = 54, der = 6, arriba = 22, abajo = 38;
+  const maximo = Math.max(1000, ...meses.map((m) => m[ver].total));
+  const corto = formatoCorto(maximo);
+  // Escala con saltos redondos (1, 2, 2,5 o 5 por una potencia de 10).
+  const bruto = maximo / 4;
+  const potencia = 10 ** Math.floor(Math.log10(bruto));
+  const paso = [1, 2, 2.5, 5, 10].map((x) => x * potencia).find((x) => x >= bruto);
+  const saltos = Math.ceil(maximo / paso);
+  const tope = paso * saltos;
+  const base = H - abajo;
+  const y = (v) => base - (v / tope) * (base - arriba);
+  const anchoMes = (W - izq - der) / meses.length;
+  const anchoBarra = Math.min(56, anchoMes * 0.62);
+  let grilla = '';
+  for (let i = 0; i <= saltos; i++) {
+    const v = paso * i;
+    grilla += `<line class="grilla" x1="${izq}" x2="${W - der}" y1="${y(v)}" y2="${y(v)}"/><text class="eje" x="${izq - 6}" y="${y(v) + 4}" text-anchor="end">${v ? '$' + corto.numero(v) + corto.sufijo : '$0'}</text>`;
+  }
+  const barras = meses
+    .map((m, i) => {
+      const centro = izq + anchoMes * i + anchoMes / 2;
+      const x = centro - anchoBarra / 2;
+      const { total, cantidad } = m[ver];
+      const yv = y(Math.max(0, total));
+      const r = Math.min(4, base - yv);
+      const barra = total > 0
+        ? `<path d="M${x},${base} V${yv + r} Q${x},${yv} ${x + r},${yv} H${x + anchoBarra - r} Q${x + anchoBarra},${yv} ${x + anchoBarra},${yv + r} V${base} Z" style="fill:${VENTAS_POR_MES[ver].color};fill-opacity:${m.en_curso ? 0.5 : 1}"/>`
+        : '';
+      const aclaracion = aclaracionMes(m);
+      return `<g><title>${nombreMes(m.mes, true)} ${m.mes.slice(0, 4)}${aclaracion ? ` (${aclaracion})` : ''}: ${moneyStr(total)} — ${money.format(cantidad)} unidades</title>
+        <rect x="${izq + anchoMes * i}" y="${arriba}" width="${anchoMes}" height="${H - arriba}" fill="transparent"/>${barra}
+        <text class="valor" x="${centro}" y="${yv - 5}" text-anchor="middle">${meses.length <= 6 ? '$' + corto.numero(total) + corto.sufijo : corto.numero(total)}</text>
+        <text class="eje" x="${centro}" y="${base + 15}" text-anchor="middle">${nombreMes(m.mes)}${meses.length <= 6 ? ' ' + m.mes.slice(2, 4) : ''}</text>
+        ${aclaracion ? `<text class="eje" x="${centro}" y="${base + 29}" text-anchor="middle">(${aclaracion})</text>` : ''}</g>`;
+    })
+    .join('');
+  return `<svg class="ser-mes-grafico" viewBox="0 0 ${W} ${H}" role="img" aria-label="Ventas por mes">${grilla}${barras}</svg>`;
+}
+
+// El mes en curso llega hasta hoy; y el primero, si se empezó a usar el
+// sistema ya arrancado el mes, tampoco está entero.
+function aclaracionMes(m) {
+  if (m.en_curso) return `al ${diaDe(m.hasta)}`;
+  return m.completo ? '' : `desde el ${diaDe(ventasPorMesActual.primera_venta)}`;
+}
+
+function renderVentasPorMes() {
+  const r = ventasPorMesActual;
+  if (!r) return;
+  const cont = document.getElementById('resMesResultado');
+  if (!r.primera_venta) {
+    cont.innerHTML = '<p class="small">Todavía no hay ventas cobradas.</p>';
+    return;
+  }
+  const ver = ventasPorMesVer;
+  const { que } = VENTAS_POR_MES[ver];
+  const lista = r.meses;
+  const actual = lista[lista.length - 1];
+  const previo = r.mismoPeriodoAnterior;
+  const corta = (f) => f.split('-').reverse().slice(0, 2).join('/');
+  const pct = (a, b) => Math.round(((a - b) / b) * 100);
+
+  // La respuesta en una frase: últimas 13 semanas contra las 13 anteriores.
+  // Hasta 3% para arriba o para abajo se considera parejo.
+  const hayTendencia = r.anteriores.completo && r.anteriores[ver].total > 0;
+  let frase = `<b>Todavía no se puede decir si ${que} suben o bajan:</b> hacen falta 6 meses de ventas cargadas y la primera es del ${fechaCortaAR(r.primera_venta)}. Mientras tanto, mirá la comparación con el mes pasado.`;
+  let clase = '';
+  if (hayTendencia) {
+    const dif = pct(r.ultimos[ver].total, r.anteriores[ver].total);
+    const difUnidades = r.anteriores[ver].cantidad ? pct(r.ultimos[ver].cantidad, r.anteriores[ver].cantidad) : null;
+    const compara = 'que en los 3 anteriores';
+    if (dif > 3) {
+      clase = 'sube';
+      frase = `<b>▲ ${que[0].toUpperCase() + que.slice(1)} vienen en ascenso:</b> en los últimos 3 meses se vendió <b>${dif}% más</b> ${compara}.`;
+      if (difUnidades !== null && difUnidades <= 0) frase += ` Ojo: en unidades ${difUnidades < 0 ? `se vendió ${Math.abs(difUnidades)}% menos` : 'se vendió lo mismo'}, o sea que se vendió más caro, no más cantidad.`;
+    } else if (dif < -3) {
+      clase = 'baja';
+      frase = `<b>▼ ${que[0].toUpperCase() + que.slice(1)} vienen en caída:</b> en los últimos 3 meses se vendió <b>${Math.abs(dif)}% menos</b> ${compara}.`;
+    } else {
+      frase = `<b>= ${que[0].toUpperCase() + que.slice(1)} vienen parejas:</b> en los últimos 3 meses se vendió casi la misma plata ${compara}.`;
+      if (difUnidades !== null && difUnidades < -3) {
+        clase = 'baja';
+        frase += ` Ojo: en unidades se vendió ${Math.abs(difUnidades)}% menos, y eso lo tapa que se vende más caro.`;
+      }
+    }
+  }
+
+  const sinDatos = '<span class="var-igual">—</span>';
+  const dato = (titulo, valor, variacion, detalle) => `
+    <div class="ser-mes-dato">
+      <div class="small">${titulo}</div>
+      <div class="ser-mes-num">${valor} ${variacion}</div>
+      <div class="small">${detalle}</div>
+    </div>`;
+  const rangoUltimos = `${corta(r.ultimos.desde)} al ${corta(r.ultimos.hasta)}`;
+  const rangoAnteriores = `${corta(r.anteriores.desde)} al ${corta(r.anteriores.hasta)}`;
+  const mesPrevio = nombreMes(previo.desde.slice(0, 7), true);
+  const datos = [
+    dato(
+      `En lo que va de ${nombreMes(actual.mes, true)} (al ${diaDe(actual.hasta)})`,
+      moneyStr(actual[ver].total),
+      previo.completo ? variacionHtml(actual[ver].total, previo[ver].total) : sinDatos,
+      previo.completo ? `${mesPrevio}, del 1 al ${diaDe(previo.hasta)}: ${moneyStr(previo[ver].total)}` : 'sin el mes anterior completo para comparar'
+    ),
+    ...(hayTendencia
+      ? [
+          dato(`Últimos 3 meses (${rangoUltimos})`, moneyStr(r.ultimos[ver].total), variacionHtml(r.ultimos[ver].total, r.anteriores[ver].total), `los 3 anteriores (${rangoAnteriores}): ${moneyStr(r.anteriores[ver].total)}`),
+          dato(`Unidades, últimos 3 meses`, money.format(r.ultimos[ver].cantidad), variacionHtml(r.ultimos[ver].cantidad, r.anteriores[ver].cantidad), `los 3 anteriores: ${money.format(r.anteriores[ver].cantidad)} · no cambia por los aumentos`),
+        ]
+      : []),
+  ].join('');
+
+  // Cada mes contra el anterior; el que está en curso, contra los mismos días
+  // del mes pasado (si no, siempre parecería que baja).
+  const filas = lista
+    .map((m, i) => {
+      let variacion = sinDatos;
+      if (m.en_curso) {
+        if (previo.completo) variacion = `${variacionHtml(m[ver].total, previo[ver].total)} <span class="small">vs ${mesPrevio} del 1 al ${diaDe(previo.hasta)}</span>`;
+      } else if (i > 0 && lista[i - 1].completo) variacion = variacionHtml(m[ver].total, lista[i - 1][ver].total);
+      const aclaracion = aclaracionMes(m);
+      const nombre = nombreMes(m.mes, true);
+      return `<tr>
+        <td>${nombre[0].toUpperCase() + nombre.slice(1)} ${m.mes.slice(0, 4)}${aclaracion ? ` <span class="small">(${aclaracion})</span>` : ''}</td>
+        <td class="a4-num"><b>${moneyStr(m[ver].total)}</b></td>
+        <td class="a4-num">${money.format(m[ver].cantidad)}</td>
+        <td>${variacion}</td>
+      </tr>`;
+    })
+    .reverse()
+    .join('');
+  cont.innerHTML = `
+    <div class="ser-mes">
+      <p class="res-mes-frase ${clase}">${frase}</p>
+      <div class="ser-mes-comparacion">${datos}</div>
+      ${graficoVentasPorMes(lista, ver)}
+      <p class="small" style="margin:4px 0 0">El mes en curso va más claro porque todavía no terminó.${lista.length > 6 ? ` Los números sobre las barras están en ${formatoCorto(Math.max(...lista.map((m) => m[ver].total))).nombre}.` : ''}</p>
+      <div class="table-wrap" style="margin-top:12px"><table>
+        <thead><tr><th>Mes</th><th>Vendido</th><th>Unidades</th><th>Contra el mes anterior</th></tr></thead>
+        <tbody>${filas}</tbody>
+      </table></div>
+      <p class="small" style="margin-top:8px">Ventas cobradas, sin las anuladas ni lo pagado con Canje. Servicios incluye codificados y duplicados, igual que en el gráfico Productos / Servicios.</p>
+    </div>`;
 }
 
 // --- Servicios (1001) y urgencias (1009) por mes ---

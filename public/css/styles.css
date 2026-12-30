@@ -493,6 +493,9 @@ tr.row-selectable{cursor:pointer} tr.row-selectable:hover{background:var(--tint)
 /* Servicios y urgencias por mes (Resumen): colores de serie fijos —
    azul = servicios (1001), naranja = urgencias (1009) — en todos los temas. */
 .ser-mes{--ser-servicio:#257de0;--ser-urgencia:#f47230}
+.res-mes-frase{margin:0 0 12px;padding:10px 14px;border-left:5px solid var(--muted);background:var(--tint);border-radius:6px;font-size:16px}
+.res-mes-frase.sube{border-left-color:var(--green)}
+.res-mes-frase.baja{border-left-color:#b3261e}
 .ser-mes-comparacion{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:12px}
 .ser-mes-dato{background:var(--tint);border-radius:10px;padding:10px 14px;min-width:200px}
 .ser-mes-dato .ser-mes-num{font-size:26px;font-weight:800;line-height:1.1}

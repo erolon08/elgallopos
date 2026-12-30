@@ -60,6 +60,10 @@ router.get('/servicios-por-mes', (req, res) => {
   res.json(reportesService.serviciosPorMes({ meses: req.query.meses, excluir }));
 });
 
+router.get('/ventas-por-mes', (req, res) => {
+  res.json(reportesService.ventasPorMes({ meses: req.query.meses }));
+});
+
 router.get('/productos-vs-servicios', (req, res) => {
   const { desde, hasta } = req.query;
   res.json(reportesService.productosVsServicios({ desde, hasta }));
