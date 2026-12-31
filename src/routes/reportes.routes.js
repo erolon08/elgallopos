@@ -96,6 +96,12 @@ router.get('/exportar-productos-vendidos', (req, res) => {
   res.send(buffer);
 });
 
+router.get('/gastos-de-categoria', (req, res) => {
+  const { desde, hasta, tipo } = req.query;
+  if (!tipo) return res.status(400).json({ error: 'Falta la categoría' });
+  res.json(reportesService.gastosDeCategoria({ desde, hasta, tipo }));
+});
+
 router.get('/resumen-gastos', (req, res) => {
   const { desde, hasta } = req.query;
   res.json(reportesService.resumenGastos({ desde, hasta }));

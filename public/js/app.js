@@ -9495,11 +9495,47 @@ async function cargarResumenGastos() {
   if (hasta) params.set('hasta', hasta);
   const r = await (await fetch('/api/reportes/resumen-gastos?' + params.toString())).json();
   ultimoResumenGastos = r;
-  const filas = r.porTipo.map((t) => `<tr><td>${t.etiqueta}</td><td class="a4-num">$ ${money.format(t.total)}</td></tr>`).join('');
+  const filas = r.porTipo
+    .map(
+      (t, i) => `<tr class="res-gasto-fila" onclick="verGastosDeCategoria(${i})">
+        <td><button type="button" class="res-gasto-boton" aria-expanded="false" id="resGastoBoton${i}"><span class="res-gasto-flecha">▸</span> ${escapeHtml(t.etiqueta)}</button></td>
+        <td>${t.cantidad}</td><td><b>${moneyStr(t.total)}</b></td></tr>
+      <tr id="resGastoDetalle${i}" class="res-gasto-detalle" style="display:none"><td colspan="3"></td></tr>`
+    )
+    .join('');
   document.getElementById('resGastosResultado').innerHTML = `
-    <p>Total de gastos: <b>$ ${money.format(r.total)}</b></p>
-    <div class="table-wrap"><table><thead><tr><th>Tipo</th><th>Monto</th></tr></thead><tbody>${filas || '<tr><td colspan="2">Sin gastos en el período.</td></tr>'}</tbody></table></div>
+    <p>Total de gastos: <b>${moneyStr(r.total)}</b></p>
+    ${filas ? '<p class="small">Tocá una categoría para ver cada gasto.</p>' : ''}
+    <div class="table-wrap"><table><thead><tr><th>Categoría</th><th>Cantidad</th><th>Monto</th></tr></thead><tbody>${filas || '<tr><td colspan="3">Sin gastos en el período.</td></tr>'}</tbody></table></div>
   `;
+}
+
+// Abre (o cierra) debajo de la categoría la lista de sus gastos. Usa las
+// fechas del resumen que está en pantalla, no las que se estén escribiendo.
+async function verGastosDeCategoria(i) {
+  const r = ultimoResumenGastos;
+  const fila = document.getElementById(`resGastoDetalle${i}`);
+  const boton = document.getElementById(`resGastoBoton${i}`);
+  const abrir = fila.style.display === 'none';
+  fila.style.display = abrir ? '' : 'none';
+  boton.setAttribute('aria-expanded', String(abrir));
+  boton.querySelector('.res-gasto-flecha').textContent = abrir ? '▾' : '▸';
+  if (!abrir) return;
+  const celda = fila.firstElementChild;
+  celda.textContent = 'Cargando...';
+  const params = new URLSearchParams({ tipo: r.porTipo[i].etiqueta });
+  if (r.desde) params.set('desde', r.desde);
+  if (r.hasta) params.set('hasta', r.hasta);
+  try {
+    const res = await fetch('/api/reportes/gastos-de-categoria?' + params.toString());
+    if (!res.ok) throw new Error('Error del servidor');
+    const gastos = await res.json();
+    celda.innerHTML = `<table><thead><tr><th>Fecha</th><th>Concepto</th><th>Forma de pago</th><th>Monto</th></tr></thead><tbody>${gastos
+      .map((g) => `<tr><td>${fechaCortaAR(g.fecha)}</td><td>${escapeHtml(g.concepto || '—')}</td><td>${escapeHtml(g.forma_pago || '—')}</td><td>${moneyStr(g.monto)}</td></tr>`)
+      .join('')}</tbody></table>`;
+  } catch (err) {
+    celda.textContent = 'No se pudieron traer los gastos. Cerrá la categoría y volvé a tocarla.';
+  }
 }
 function descargarExcelResumenGastos() {
   const desde = document.getElementById('resGastosDesde').value;

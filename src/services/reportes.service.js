@@ -393,21 +393,23 @@ function serieMensual({ anio }) {
   return meses;
 }
 
-function gastosPorTipo({ anio, mes, desde, hasta, forma_pago }) {
+// "limite" es para el gráfico del Dashboard; -1 trae todas las categorías.
+function gastosPorTipo({ anio, mes, desde, hasta, forma_pago, limite = 15 }) {
   const { sql, params } = condicionRango('creado_en', { anio, mes, desde, hasta });
   let extra = '';
   if (forma_pago) {
     extra += ' AND forma_pago = @forma_pago';
     params.forma_pago = forma_pago;
   }
+  params.limite = limite;
   return db
     .prepare(
-      `SELECT COALESCE(tipo_egreso, categoria) AS etiqueta, SUM(monto) AS total
+      `SELECT COALESCE(tipo_egreso, categoria) AS etiqueta, SUM(monto) AS total, COUNT(*) AS cantidad
        FROM caja_movimientos
        WHERE tipo = 'egreso' AND categoria NOT IN ('venta', 'caja_fuerte', 'cuenta_corriente') ${sql} ${extra}
        GROUP BY etiqueta
        ORDER BY total DESC
-       LIMIT 15`
+       LIMIT @limite`
     )
     .all(params);
 }
@@ -567,8 +569,24 @@ function resumenGastos({ desde, hasta }) {
     desde,
     hasta,
     total: gastos({ desde, hasta }),
-    porTipo: gastosPorTipo({ desde, hasta }),
+    porTipo: gastosPorTipo({ desde, hasta, limite: -1 }),
   };
+}
+
+// Cada gasto de una categoría, para abrirla desde el Resumen de Gastos. El
+// mismo corte que gastosPorTipo, así la lista suma lo que dice la categoría.
+function gastosDeCategoria({ desde, hasta, tipo }) {
+  const { sql, params } = condicionRango('creado_en', { desde, hasta });
+  params.tipo = tipo;
+  return db
+    .prepare(
+      `SELECT creado_en AS fecha, concepto, forma_pago, monto
+       FROM caja_movimientos
+       WHERE tipo = 'egreso' AND categoria NOT IN ('venta', 'caja_fuerte', 'cuenta_corriente')
+         AND COALESCE(tipo_egreso, categoria) = @tipo ${sql}
+       ORDER BY creado_en DESC, id DESC`
+    )
+    .all(params);
 }
 
 // Un renglón por egreso de caja (gasto puntual), para exportar a Excel.
@@ -785,6 +803,7 @@ function ventasPorMes({ meses = 6 } = {}) {
 }
 
 module.exports = {
+  gastosDeCategoria,
   exportarFilasProductosVendidos,
   serviciosPorMes,
   ventasPorMes,

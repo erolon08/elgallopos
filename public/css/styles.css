@@ -96,6 +96,12 @@ table{width:100%;border-collapse:collapse;min-width:640px} th,td{padding:10px 11
 tr.row-selectable{cursor:pointer} tr.row-selectable:hover{background:var(--tint)} tr.row-selectable.selected{background:var(--tint2)}
 /* Celda abreviada: corta con "..." en vez de desbordar/agrandar la tabla —
    el texto completo queda disponible pasando el mouse (title del span). */
+/* Resumen de Gastos: cada categoría se abre y muestra sus gastos. */
+.res-gasto-fila{cursor:pointer}
+.res-gasto-fila:hover td{background:var(--tint)}
+.res-gasto-boton{background:none;border:0;padding:0;font:inherit;color:inherit;cursor:pointer;text-align:left}
+.res-gasto-flecha{display:inline-block;width:14px;color:var(--muted)}
+.res-gasto-detalle>td{padding:0 0 10px 24px}
 .celda-abreviada{display:inline-block;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}
 /* Detalle de venta: la Descripción es lo que más importa ver completo, así
    que se le achica la letra a toda la tabla y se le da a esa columna la
@@ -466,6 +472,11 @@ tr.row-selectable{cursor:pointer} tr.row-selectable:hover{background:var(--tint)
   .sale-footer button{flex:1 1 45%;font-size:14px;padding:11px 8px}
   /* En el celular no hay teclas F */
   .key,.sale-footer-hint,.sale-footer button br{display:none!important}
+  /* Resumen de Gastos: que entre entero, con el monto a la vista. */
+  #resGastosResultado table{min-width:0;width:100%}
+  #resGastosResultado th,#resGastosResultado td{padding:8px 6px;font-size:13px;white-space:normal;overflow-wrap:anywhere}
+  #resGastosResultado th:last-child,#resGastosResultado td:last-child:not([colspan]){white-space:nowrap;overflow-wrap:normal}
+  #resGastosResultado .res-gasto-detalle>td{padding:0 0 8px 8px}
 }
 
 @media print{
